@@ -1,0 +1,1071 @@
+# IVAKUS GROWTH OS — COMPLETE CRM PIPELINE, SCORING & OVERVIEW REDESIGN
+
+## 1. OBJECTIVE
+
+Redesign the existing Ivakus Growth OS CRM to support a disciplined apartment acquisition process.
+
+The CRM must help:
+
+- Sales executives understand exactly what to do at every stage.
+- Founders understand acquisition performance and identify bottlenecks.
+- Managers monitor sales productivity and follow-up discipline.
+- Automatically prioritise prospects using objective qualification inputs.
+- Prevent leads from remaining inactive indefinitely.
+- Track the journey from discovering an apartment to verified onboarding.
+
+**Modify the existing application. Do not rebuild it from scratch.**
+
+First inspect the existing application, codebase, screens, data structures, Supabase connections and workflows.
+
+Preserve the existing design language, navigation, visual quality, responsive behaviour and working functionality. Reuse existing components and data wherever possible.
+
+Do not introduce unnecessary modules or duplicate functionality.
+
+---
+
+# 2. PIPELINE ARCHITECTURE
+
+Use four horizontal pipeline stages:
+
+1. Prospecting
+2. Committee Engagement
+3. Decision & Onboarding
+4. Verified Onboarded
+
+Each horizontal stage must contain clearly defined vertical sub-stages.
+
+The distinction is essential:
+
+- **Horizontal stages:** Overall sales journey.
+- **Vertical sub-stages:** Executive progress within each stage.
+- **Activities:** Individual calls, visits, messages, demos and follow-ups.
+- **Qualification score:** Prospect attractiveness and prioritisation.
+
+A building can have multiple activities within one sub-stage. Completing the required checkpoints advances it through the pipeline.
+
+Do not treat sub-stages as separate horizontal pipeline stages.
+
+## STAGE 1 — PROSPECTING
+
+Purpose: Discover the apartment, capture basic information, qualify it and establish contact with the relevant committee member.
+
+### Vertical sub-stages
+
+**1.1 Building Identified**
+- Building name captured.
+- Lead source captured.
+- Locality identified.
+- Initial contact/enquirer recorded where available.
+
+**1.2 Basic Details Captured**
+- Number of flats.
+- Address/landmark.
+- Location/map pin where available.
+- Contact name and role.
+- Contact phone number.
+
+**1.3 Qualification Completed**
+- Available qualification inputs captured.
+- Automatic lead score calculated.
+- Hot/Warm/Cold classification displayed.
+- Unknown information remains unknown.
+
+**1.4 Initial Interaction**
+- Interaction with watchman, resident, referrer or other available person recorded.
+- Name and role captured where possible.
+- Useful observations recorded.
+
+**1.5 Committee Contact Identified**
+- President, secretary, treasurer or relevant committee contact identified.
+- Contact details recorded.
+
+**1.6 Committee Outreach**
+- Initial call or WhatsApp outreach logged.
+- Contact outcome recorded.
+- Follow-up date assigned where necessary.
+
+**1.7 Awaiting Response**
+- Waiting for relevant committee member to respond.
+- Follow-up tasks tracked.
+- An unanswered message must not count as successful engagement.
+
+### Prospecting fields
+
+| Field | Input method | Requirement |
+|---|---|---|
+| Building name | Executive | Mandatory |
+| Locality | Executive | Mandatory |
+| Number of flats | Executive | Mandatory |
+| Address/landmark | Executive | Optional |
+| Lead source | System/Executive | Mandatory |
+| Person met/contact name | Executive | Mandatory |
+| Contact role | Executive | Mandatory |
+| Contact phone | Executive | Mandatory |
+| Watchman available | Executive | Mandatory |
+| Monthly maintenance per flat | Executive | Optional |
+| WhatsApp usage | Executive | Mandatory |
+| Money-related disputes | Executive | Optional |
+| Committee contact identified | Executive | Mandatory before exit |
+| Initial outreach outcome | Executive | Mandatory before exit |
+| Next action and due date | Executive | Mandatory |
+
+Allow Unknown wherever the executive cannot reasonably obtain an answer.
+
+### Contact role dropdown
+- President
+- Secretary
+- Treasurer
+- Committee member
+- Resident
+- Watchman
+- Other
+
+### Initial outreach outcome dropdown
+- No answer
+- Message sent
+- Response received
+- Conversation established
+- Other
+
+### Source-specific workflow
+
+All lead sources enter the same Prospecting stage. The CRM must dynamically adapt the checklist according to the lead source.
+
+**A. Field Sweep**
+
+1. Executive discovers apartment.
+2. Creates building record.
+3. Captures basic building details.
+4. Completes available qualification inputs.
+5. Records watchman/resident interaction.
+6. Identifies committee contacts.
+7. Calls/messages committee members.
+8. Follows up until a relevant conversation is established.
+
+**B. Meta / Website / WhatsApp / Referral**
+
+1. Enquiry received.
+2. Initial prospect record created.
+3. Enquirer's name, phone, building name and available location captured.
+4. Executive assigned.
+5. Executive contacts enquirer.
+6. Missing building information collected.
+7. Relevant committee member identified.
+8. Field visit arranged where required.
+9. Qualification and initial outreach completed.
+
+Do not create separate pipelines for different lead sources.
+
+Allow inbound leads to enter with incomplete building information. The executive progressively completes the required information.
+
+### Prospecting exit condition
+
+A building can move to Committee Engagement only when:
+
+- Building identity and locality are established.
+- Required basic details and qualification checkpoints are completed.
+- Relevant committee contact is identified.
+- A two-way conversation about Ivakus has actually started.
+
+Obtaining a phone number or sending an unanswered message does not qualify as committee engagement.
+
+---
+
+## STAGE 2 — COMMITTEE ENGAGEMENT
+
+Purpose: Understand the apartment's current practices, introduce Ivakus, demonstrate relevant features and establish interest.
+
+### Vertical sub-stages
+
+**2.1 Initial Conversation**
+- Two-way conversation with a relevant committee member.
+- Role and involvement understood.
+- Conversation outcome recorded.
+
+**2.2 Current Process Understood**
+- Current money tracking method recorded.
+- Main apartment management problems identified.
+- Existing communication practices understood.
+
+**2.3 Product Introduction**
+- Relevant Ivakus features explained.
+- Product introduction recorded.
+
+**2.4 Demo Offered**
+- Demo offered.
+- Committee response recorded.
+- If demo is not required, reason recorded.
+
+**2.5 Demo Scheduled**
+- Demo date/time confirmed.
+- Attendees recorded where available.
+- Reminder created automatically.
+
+**2.6 Demo Completed**
+- Demo completion recorded.
+- Features demonstrated recorded.
+- Questions and objections captured.
+- Demo outcome recorded.
+
+**2.7 Follow-up / Interest Confirmation**
+- Committee interest recorded.
+- Outstanding concerns captured.
+- Next action and due date assigned.
+
+### Fields
+
+| Field | Input method | Requirement |
+|---|---|---|
+| Current money tracking method | Executive | Mandatory |
+| Main problem identified | Executive | Mandatory |
+| Ivakus introduced | Executive | Mandatory |
+| Interest level | Executive | Mandatory |
+| President/committee actively manages funds | Executive | Optional |
+| Demo offered | Executive | Optional |
+| Demo date/time | Executive | Conditional |
+| Demo status | Executive | Conditional |
+| Demo attendees | Executive | Optional |
+| Questions/objections | Executive | Optional |
+| Next action and due date | Executive | Mandatory |
+
+### Current money tracking method dropdown
+- Notebook/register
+- Excel
+- Existing software/app
+- WhatsApp/manual
+- Other
+- Unknown
+
+### Main problem dropdown
+- Maintenance collection tracking
+- Expense transparency
+- Communication gaps
+- Disputes/misunderstandings
+- Record keeping
+- No major problem identified
+- Other
+
+### Interest level dropdown
+- Interested
+- Unsure
+- Not interested
+
+### Demo status dropdown
+- Not scheduled
+- Scheduled
+- Completed
+- Rescheduled
+- Cancelled
+- Skipped
+
+### Demo rules
+
+Demo is an activity/checkpoint, not a horizontal stage.
+
+- Demo offered, scheduled and completed must be separately recorded.
+- A scheduled demo must not count as completed.
+- A demo may be skipped if the committee is ready to proceed without it.
+- Record the reason when skipped.
+- Support multiple demos if necessary.
+- Automatically create demo reminders.
+
+### Committee Engagement exit condition
+
+The committee has indicated that it will evaluate adoption or is ready to proceed.
+
+Record the conversation outcome and next action before moving to Decision & Onboarding.
+
+---
+
+## STAGE 3 — DECISION & ONBOARDING
+
+Purpose: Track the committee's decision and complete apartment activation.
+
+### Vertical sub-stages
+
+**3.1 Committee Discussion Pending**
+- Committee is considering Ivakus.
+- Expected decision date captured.
+- Follow-up scheduled.
+
+**3.2 Committee Feedback Received**
+- Feedback from committee captured.
+- Concerns and objections recorded.
+
+**3.3 Objections Resolution**
+- Executive addresses outstanding concerns.
+- Resolution status recorded.
+- Additional follow-up recorded where needed.
+
+**3.4 Decision Pending**
+- Decision status remains pending.
+- Expected decision date and next action maintained.
+
+**3.5 Approval Received**
+- Committee approval recorded.
+- Approval contact identified.
+- Setup can begin.
+
+**3.6 Setup Initiated**
+- Apartment setup started.
+- Configuration progress retrieved from application database wherever possible.
+
+**3.7 Setup Pending**
+- Setup interrupted or incomplete.
+- Pending reason identified.
+- Follow-up task assigned.
+
+**3.8 Setup Completed**
+- Apartment configuration completed.
+- Committee access verified.
+- At least one resident joined.
+- System confirms acquisition conditions.
+
+### Executive-entered fields
+
+| Field | Input method | Requirement |
+|---|---|---|
+| Decision status | Executive | Mandatory |
+| Expected decision/follow-up date | Executive | Mandatory while pending |
+| Feedback/outstanding objection | Executive | Optional |
+| Setup pending reason | Executive | Conditional |
+
+Decision status dropdown:
+- Pending
+- Approved
+- Rejected
+
+Setup pending reason dropdown:
+- Committee representative unavailable
+- Technical issue
+- Apartment details pending
+- Committee access pending
+- Other
+
+### System-populated fields
+
+Retrieve these from Ivakus/Supabase wherever available:
+
+- Apartment record created.
+- Apartment configuration completed.
+- Committee account created.
+- Committee member login completed.
+- Resident invitation sent.
+- First resident joined.
+- Setup completion timestamp.
+
+Do not ask executives to manually confirm information already available in the application database.
+
+If database integration is unavailable for a particular field, clearly mark it as not integrated rather than displaying fabricated verification.
+
+### Stage exit condition
+
+Apartment configuration is verified and at least one resident has joined.
+
+---
+
+## STAGE 4 — VERIFIED ONBOARDED
+
+Purpose: Confirm successful building acquisition.
+
+### Vertical sub-stages
+
+**4.1 Apartment Verified**
+- Database confirms apartment configuration.
+
+**4.2 Committee Access Verified**
+- Committee member successfully logged in.
+
+**4.3 Resident Adoption Verified**
+- At least one resident has joined.
+
+**4.4 Acquisition Completed**
+- Acquisition timestamp recorded.
+- Acquiring executive recorded.
+- Building counts towards acquisition target.
+
+All checks should be system-driven wherever database events support them.
+
+No executive-entered verification fields should be required.
+
+---
+
+# 3. SUB-STAGE TRACKING AND PROGRESS DISPLAY
+
+Every building record and pipeline card must display:
+
+- Current horizontal stage.
+- Current vertical sub-stage.
+- Completed sub-stage count.
+- Pending sub-stage count.
+- Stage entry date.
+- Days in current stage.
+- Next action and due date.
+- SLA status.
+- Lead score and temperature.
+
+Example:
+
+**Sri Lakshmi Apartments**
+- Horizontal stage: Prospecting
+- Current sub-stage: Committee Contact Identified
+- Progress: 5/7 checkpoints
+- Lead score: 82/100
+- Temperature: Hot
+- Executive: Karthik
+- Next action: Call president
+- Due: Today
+
+Show completed, pending, skipped and overdue checkpoints distinctly.
+
+### Sub-stage rules
+
+1. Multiple activities can happen within one sub-stage.
+2. Completing an activity does not automatically complete a sub-stage unless its completion condition is satisfied.
+3. Conditional sub-stages may be skipped with a recorded reason.
+4. Do not force a demo if unnecessary.
+5. Every active building must have a next action and due date.
+6. Show the exact incomplete checkpoint preventing stage progression.
+7. Track time spent in each sub-stage as well as each horizontal stage.
+8. Maintain timestamped stage and sub-stage transition history.
+9. Support multiple visits, calls, demos and follow-ups.
+10. Do not allow arbitrary manual stage changes that bypass mandatory conditions. Allow authorised manager overrides with reasons and audit history.
+
+---
+
+# 4. AUTOMATIC QUALIFICATION SCORING
+
+Implement an automatic qualification score out of 100.
+
+The score must use information that an executive can reasonably collect during initial prospecting, without needing a detailed committee meeting.
+
+**Do not include Maintenance Tracking Difficulty in the qualification score.**
+
+Do not include the president's fund-management behaviour in the initial score either. This may be captured later during Committee Engagement, but must not affect initial qualification.
+
+### Scoring weights
+
+| Input | Weight |
+|---|---:|
+| Number of flats | 25 |
+| Monthly maintenance per flat | 20 |
+| WhatsApp usage | 15 |
+| Watchman available | 10 |
+| Money-related disputes | 15 |
+| Committee contact identified | 15 |
+| Total | 100 |
+
+### Flat count scoring
+
+- 10–15 flats: 10 points.
+- 16–75 flats: 25 points.
+- 76–100 flats: 15 points.
+- Below 10 or above 100: Out-of-Segment flag, subject to authorised manager exception.
+
+### Maintenance scoring
+
+- Below ₹1,000: 0 points.
+- ₹1,000–₹1,999: 10 points.
+- ₹2,000 or above: 20 points.
+
+### Lead temperature
+
+- Hot: 75–100.
+- Warm: 50–74.
+- Cold: Below 50.
+
+### Scoring rules
+
+- Unknown must not be treated as No.
+- Calculate the score using available answers and show qualification completeness separately.
+- Display a provisional score when information is incomplete.
+- Display Hot/Warm/Cold only when sufficient qualification information is available; otherwise show Incomplete Qualification.
+- Do not change pipeline stages based on score.
+- Score only prioritises sales effort.
+- Allow manager override of out-of-segment classification with mandatory reason.
+- Keep the scoring calculation transparent and visible to managers.
+
+---
+
+# 5. LEAD DISPOSITIONS
+
+Dispositions are separate from horizontal pipeline stages.
+
+Provide these actions from every active pipeline stage:
+
+- Deferred
+- Lost
+- Unreachable
+- Invalid
+- Out of Segment
+
+All dispositions must remain searchable and available for reporting. Do not permanently delete leads.
+
+## A. Deferred
+
+Dropdown:
+- Committee meeting pending
+- President unavailable
+- Revisit later
+- Committee change
+- Other
+
+Required fields:
+- Reason
+- Revisit date
+- Notes
+
+### Mandatory automation
+
+When a lead is deferred:
+
+- Store its exact previous horizontal stage.
+- Store its exact previous vertical sub-stage.
+- Store active sales-cycle elapsed time.
+- Pause its active SLA clock.
+- Remove it from the active pipeline.
+- Place it in Deferred Leads.
+
+On the revisit date:
+
+1. Automatically restore the exact previous horizontal stage.
+2. Automatically restore the exact previous vertical sub-stage.
+3. Resume the active SLA clock.
+4. Create a mandatory follow-up task for the assigned executive.
+5. Notify the executive.
+6. Display the lead in the due/overdue follow-up queue.
+7. If not actioned within one working day, escalate to the manager.
+
+**The executive must not be allowed to choose a different stage or sub-stage when the deferred lead returns.**
+
+If another deferral is necessary, require a new reason, date and notes.
+
+## B. Lost
+
+Dropdown:
+- Not interested
+- Existing solution sufficient
+- Committee rejected
+- Competitor chosen
+- Other
+
+Required:
+- Reason
+- Notes
+
+Lost leads are removed from the active pipeline and retained for reporting.
+
+Provide an explicit Reopen action with mandatory reason and activity logging.
+
+## C. Unreachable
+
+Dropdown:
+- Calls unanswered
+- WhatsApp unanswered
+- Decision-maker unavailable
+- Incorrect number
+- Other
+
+Required:
+- Attempt count
+- Notes
+
+Unreachable leads remain active during the configured attempt sequence.
+
+After the final attempt, require executive review and a disposition.
+
+## D. Invalid
+
+Dropdown:
+- Duplicate building
+- Non-existent building
+- Wrong enquiry
+- Irrelevant enquiry
+- Other
+
+Required:
+- Reason
+- Notes
+
+## E. Out of Segment
+
+Automatically flag apartments:
+- Below 10 flats.
+- Above 100 flats.
+
+Allow manager override with mandatory reason.
+
+---
+
+# 6. SLA AND FOLLOW-UP AUTOMATION
+
+Target active sales conversion time: **21 calendar days**, excluding prospect-requested deferred periods.
+
+### Horizontal stage SLAs
+
+| Stage | Target duration | Maximum duration |
+|---|---:|---:|
+| Prospecting | 3 days | 5 days |
+| Committee Engagement | 5 days | 7 days |
+| Decision & Onboarding | 5 days | 9 days |
+| Verified Onboarded | Immediate | No pending period |
+
+The maximums sum to 21 calendar days.
+
+### Inbound lead SLA
+
+- Assign executive immediately.
+- First contact attempt within 15 minutes during working hours.
+- If no response, reminder after one working day.
+- Second attempt after two days.
+- Final attempt after another two days.
+- Then require disposition review.
+
+### Field-sweep lead SLA
+
+- Require next action and due date before the executive leaves Prospecting.
+- Remind when the action becomes due.
+
+### Demo automation
+
+- Reminder one day before.
+- Reminder on demo day.
+- If missed, create follow-up for the next working day.
+- After completed demo, next action due within two days.
+
+### Committee decision automation
+
+- Follow-up every three days while decision is pending.
+- Respect a prospect-confirmed future committee meeting date where recorded.
+
+### Setup automation
+
+- If approval is received but setup remains incomplete, remind executive after one day.
+- Show Setup Pending visibly.
+
+### SLA breach handling
+
+- Flag when stage target is exceeded.
+- Escalate when stage maximum is exceeded.
+- Show manager the building, executive, stage, sub-stage, days elapsed and incomplete checkpoints.
+- Never automatically mark Lost solely because an SLA expires.
+
+### Deferred SLA treatment
+
+Deferred time pauses the active sales-cycle clock.
+
+On the revisit date:
+- Restore exact previous stage and sub-stage.
+- Resume the clock.
+- Create mandatory follow-up.
+- Escalate if not actioned within one working day.
+
+Use Asia/Kolkata timezone for all CRM date/time calculations.
+
+---
+
+# 7. ACTIVITY TIMELINE
+
+Every building must have a chronological activity timeline.
+
+### Activity types
+
+- Field visit
+- Call
+- WhatsApp message
+- Conversation
+- Watchman interaction
+- Resident interaction
+- Committee contact identified
+- Product introduction
+- Demo offered
+- Demo scheduled
+- Demo completed
+- Follow-up
+- Committee meeting
+- Decision received
+- Setup initiated
+- Setup completed
+- Resident invited
+- Resident joined
+- Deferred
+- Reopened
+- Lost
+- Other
+
+Every activity should capture:
+- Activity type.
+- Date/time.
+- Executive.
+- Contact person, where applicable.
+- Outcome.
+- Notes.
+- Next action and date, where applicable.
+
+Automatically capture database-backed events wherever available.
+
+Avoid asking executives to re-enter information already captured elsewhere.
+
+---
+
+# 8. FOUNDER OVERVIEW — SIMPLIFIED MANAGEMENT DASHBOARD
+
+## Objective
+
+Redesign the Overview as a high-level decision-making dashboard for the founder and management team.
+
+It should communicate acquisition performance, pipeline health, geographic traction, channel effectiveness and team productivity.
+
+**Do not turn Overview into an operational task-management screen.**
+
+Detailed sub-stage checklists, individual activities, contact histories and pending tasks belong in Pipeline, My Work and Building Details.
+
+Keep Overview clean, focused and easy to interpret.
+
+## A. Top-level KPI cards
+
+Show only these four primary metrics:
+
+1. **Verified Onboarded** — Total successfully acquired buildings.
+2. **Active Pipeline** — Total buildings currently in Prospecting, Committee Engagement or Decision & Onboarding.
+3. **Hot Prospects** — Active leads classified as Hot, with qualification sufficiently complete.
+4. **Overdue / At Risk** — Active buildings that have exceeded their stage target or have overdue next actions.
+
+Show the 50-building acquisition target and progress towards it prominently, but do not create multiple redundant KPI cards.
+
+Where useful, provide a date filter for:
+- This month
+- Last 30 days
+- All time
+
+Clearly distinguish current active counts from cumulative acquisition counts.
+
+## B. Acquisition funnel
+
+Show the four horizontal pipeline stages as a simple visual funnel:
+
+- Prospecting
+- Committee Engagement
+- Decision & Onboarding
+- Verified Onboarded
+
+For each stage show:
+- Current building count.
+- Conversion percentage to the next stage, where enough data exists.
+- Average time spent in the stage.
+
+The funnel should help management understand where acquisition is slowing.
+
+Do not show every vertical sub-stage on the main Overview.
+
+Allow clicking a horizontal stage to navigate to Pipeline, already filtered to that stage and its sub-stages.
+
+## C. Locality-wise acquisition performance
+
+Include a dedicated locality breakdown.
+
+Show:
+- Number of active prospects by locality.
+- Number of verified buildings by locality.
+- Conversion progress by locality, where data supports it.
+
+Use a clean ranked horizontal bar chart or compact table.
+
+The purpose is to identify which localities have traction and where field expansion should focus.
+
+Do not overcrowd the chart with too many localities. Show the leading localities and provide a way to view the full breakdown.
+
+Locality should come from the building's actual locality field, not be inferred from address text where a structured locality value exists.
+
+## D. Lead source / channel-wise performance
+
+Include a dedicated channel breakdown:
+
+- Field Sweep
+- Meta
+- Website
+- WhatsApp
+- Referral
+- Other
+
+For each source show:
+- Total prospects generated.
+- Verified buildings acquired.
+- Conversion rate.
+
+This should help management understand which acquisition channels are producing actual apartment conversions, not just enquiries.
+
+Keep the presentation compact and comparable across channels.
+
+Do not combine all inbound sources into one category if the original source is available.
+
+## E. Sales team performance
+
+Show a compact comparison of sales executives.
+
+Metrics:
+- Active prospects assigned.
+- Verified buildings acquired.
+- Conversion rate.
+- Overdue follow-ups.
+
+Keep this focused on sales outcomes and accountability.
+
+Exclude non-sales roles.
+
+Do not turn this into a detailed activity log.
+
+## F. Management attention
+
+Show a small, prioritised section containing only the most important exceptions:
+
+- Overdue active prospects.
+- High-scoring prospects with no recent activity.
+- Deferred leads due for return today.
+- Setup approved but onboarding incomplete.
+
+Show building, assigned executive, current stage and reason for attention.
+
+Limit the main view to the most important items, with a link to the full filtered list.
+
+## G. Overview design rules
+
+- Prioritise clear KPI cards, one pipeline funnel and two acquisition breakdowns (locality and source).
+- Include a compact sales team comparison.
+- Include a small management attention section.
+- Use charts only where they help compare performance.
+- Avoid redundant numbers and repeated information.
+- Avoid excessive cards, charts and tables.
+- Do not show raw activity counts, individual demo schedules or every pending follow-up on the founder Overview.
+- Do not show marketing asset coverage or auto-push queues here; those belong in Marketing Studio.
+- Do not create a separate open-opportunities KPI.
+- Use real database values and ensure all totals reconcile.
+- Make all charts and metrics filterable by date where appropriate.
+
+**The founder should be able to understand the state of apartment acquisition within 30 seconds of opening Overview.**
+
+---
+
+# 9. BUILDING DETAIL VIEW
+
+Every building must have a comprehensive profile.
+
+### Header
+- Building name.
+- Locality.
+- Lead source.
+- Assigned executive.
+- Qualification score.
+- Lead temperature.
+- Current horizontal stage.
+- Current vertical sub-stage.
+- Days in stage.
+- SLA status.
+
+### Sections
+
+**Overview**
+- Building details.
+- Qualification information.
+- Committee contacts.
+- Current stage and progress.
+
+**Stage Progress**
+- Horizontal pipeline stage.
+- Vertical sub-stage checklist.
+- Completed, pending, skipped and overdue checkpoints.
+- Stage transition history.
+
+**Activity Timeline**
+- All calls, visits, WhatsApp interactions, demos and follow-ups.
+
+**Tasks & Follow-ups**
+- Next action.
+- Due date.
+- Overdue actions.
+
+**Onboarding Verification**
+- Database-derived apartment configuration and resident activity.
+
+**Disposition History**
+- Deferred, Lost, Reopened, Invalid or other status changes.
+
+### Quick actions
+- Log call.
+- Log visit.
+- Log WhatsApp conversation.
+- Add committee contact.
+- Schedule demo.
+- Record demo outcome.
+- Add follow-up.
+- Defer.
+- Mark Lost.
+- Mark Invalid.
+
+Routine actions should require minimal navigation.
+
+---
+
+# 10. UX AND DATA PRINCIPLES
+
+1. Progressive disclosure: show only fields relevant to the current sub-stage.
+2. Display field counts at the top of every stage form: mandatory, optional and system-populated.
+3. Clearly label fields as Executive Entered, System Populated or Optional.
+4. Keep dropdowns short and meaningful.
+5. Every dropdown must include Other with a text field when selected.
+6. Allow Unknown where the executive cannot reasonably know the answer.
+7. Never request data already available in Ivakus/Supabase.
+8. Every active lead must have an assigned executive and next action.
+9. Mandatory checkpoints determine stage progression.
+10. Optional activities must not block progression.
+11. Conditional activities must allow a recorded Skipped status and reason.
+12. Maintain complete audit history.
+13. Prevent duplicate building records using building name, locality and contact phone checks.
+14. Ensure all Overview metrics reconcile with underlying building records.
+15. Preserve existing data during migration.
+16. Do not reset existing prototype data.
+17. Make the CRM usable on mobile during field visits.
+18. Do not overload executives with all fields at once.
+19. Keep horizontal stages and vertical sub-stages visually distinct.
+20. Do not display operational detail unnecessarily on the founder Overview.
+
+---
+
+# 11. IMPLEMENTATION AND DATABASE INTEGRATION
+
+Before coding:
+
+1. Inspect existing screens, components, navigation and state management.
+2. Inspect existing Supabase tables, relationships and available application events.
+3. Map existing pipeline fields and records to the new architecture.
+4. Reuse existing data and components wherever possible.
+5. Identify actual database events that can verify apartment configuration, committee login and resident joining.
+6. Identify which automation capabilities are currently implemented and which require backend functions or scheduled jobs.
+
+### Implementation requirements
+
+Persist:
+- Pipeline stage and sub-stage.
+- Activity history.
+- Qualification inputs and calculated score.
+- Qualification completeness.
+- Stage-entry and sub-stage-entry timestamps.
+- SLA deadlines and follow-up tasks.
+- Deferred previous stage/sub-stage and revisit date.
+- Audit logs.
+
+Deferred restoration and follow-up creation must be reliable backend automation, not merely a frontend timer.
+
+Prevent duplicate scheduled follow-ups.
+
+Ensure automated actions are idempotent.
+
+Use Asia/Kolkata for date calculations.
+
+Do not fabricate database events or claim verification when the integration does not expose the required data.
+
+If an integration is unavailable, clearly identify the missing dependency and retain a clearly labelled pending integration state.
+
+---
+
+# 12. ACCEPTANCE TESTS
+
+Test these complete journeys before considering the redesign finished.
+
+### Scenario A: Field-sweep acquisition
+
+1. Executive discovers apartment.
+2. Captures basic details.
+3. Completes qualification.
+4. Speaks with watchman.
+5. Gets president's contact.
+6. Calls president.
+7. President responds and discusses Ivakus.
+8. Building enters Committee Engagement.
+9. Demo offered and scheduled.
+10. Demo completed.
+11. Committee evaluates.
+12. Approval received.
+13. Apartment configured.
+14. First resident joins.
+15. Building automatically becomes Verified Onboarded.
+
+### Scenario B: Meta inbound lead
+
+1. Enquiry received.
+2. Building and enquirer details captured.
+3. Executive assigned.
+4. Executive contacts enquirer.
+5. Missing location and building details collected.
+6. Field visit arranged.
+7. Qualification completed.
+8. Committee contact identified.
+9. Committee conversation established.
+10. Normal pipeline continues.
+
+### Scenario C: Deferred committee decision
+
+1. Building is in Decision & Onboarding, sub-stage Committee Discussion Pending.
+2. Executive defers it with reason and revisit date.
+3. Lead leaves active pipeline.
+4. SLA clock pauses.
+5. On revisit date, system restores exact previous stage and sub-stage.
+6. Mandatory follow-up task is created.
+7. Executive is notified.
+8. Manager is notified if not actioned within one working day.
+
+### Scenario D: Missed demo
+
+1. Demo scheduled.
+2. Reminder sent.
+3. Demo missed.
+4. CRM records missed/rescheduled outcome.
+5. Follow-up task created for next working day.
+6. Building remains in Committee Engagement.
+
+### Scenario E: SLA breach
+
+1. Building exceeds stage maximum.
+2. CRM flags it overdue.
+3. Manager sees exact incomplete sub-stage and assigned executive.
+4. No automatic Lost disposition is applied.
+
+### Scenario F: Invalid duplicate
+
+1. Executive attempts to create a building already in CRM.
+2. CRM detects possible duplicate.
+3. Existing building record is surfaced.
+4. Executive can link the new contact to the existing building rather than creating a duplicate.
+
+### Scenario G: Founder Overview validation
+
+Verify that:
+- Verified acquisition count matches verified building records.
+- Active pipeline count matches buildings in the three active stages.
+- Locality breakdown reconciles with building records.
+- Source breakdown reconciles with lead records.
+- Channel conversion rates use the same cohort/time period for prospects and acquisitions.
+- Executive performance excludes non-sales roles.
+- Deferred and disposed leads are excluded from active pipeline counts.
+- All KPI cards and charts use actual data rather than hardcoded sample values.
+
+---
+
+# 13. FINAL DELIVERABLE
+
+Implement the redesign in the existing application.
+
+After implementation, provide a concise report covering:
+
+1. Screens and workflows updated.
+2. Horizontal stages and vertical sub-stages implemented.
+3. Qualification scoring logic implemented.
+4. Dispositions and deferred automation implemented.
+5. SLA and follow-up automation implemented.
+6. Founder Overview changes implemented.
+7. Locality-wise and source-wise breakdowns implemented.
+8. Supabase integrations successfully connected.
+9. Features still using mock data.
+10. Backend dependencies or unresolved issues.
+
+**Final outcome:** The executive should always know the next action required to move a building forward. The manager should know which executives are following up and converting. The founder should be able to understand acquisition performance, locality traction, channel effectiveness and pipeline bottlenecks within 30 seconds of opening Overview.

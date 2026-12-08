@@ -1,0 +1,8 @@
+{
+  "name": "Remix Ivakus Growth OS_v2",
+  "description": "Purpose-built apartment acquisition, onboarding, and resident adoption CRM for Ivakus in Tirupati.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
