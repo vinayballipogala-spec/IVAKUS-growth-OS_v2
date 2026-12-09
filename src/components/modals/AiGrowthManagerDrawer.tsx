@@ -46,12 +46,14 @@ interface ManagerTurn {
 }
 
 const QUICK_COMMANDS: string[] = [
+  'How many buildings did each scout discover this week?',
+  'Which prospects are awaiting coordinator calls?',
+  'How many demos are booked tomorrow?',
+  'Which sales executive has the most available demo slots?',
+  'Which demo appointments were missed or no-show?',
+  'Which localities are generating the most demos?',
+  'What percentage of completed demos convert into onboarded apartments?',
   'Analyse our acquisition performance',
-  'Identify the best localities to target',
-  'Generate a Telugu apartment acquisition campaign',
-  "Prepare this week's marketing calendar",
-  'Identify overdue high-priority prospects',
-  'Analyse why our demos are not converting',
   'Prepare WhatsApp follow-ups for approval',
   'Identify apartments with low resident activation',
 ];
@@ -160,6 +162,7 @@ export const AiGrowthManagerDrawer: React.FC = () => {
     const valid: NavSection[] = [
       'overview',
       'my_work',
+      'field_demo',
       'buildings',
       'opportunities',
       'sales_kit',

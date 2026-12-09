@@ -1815,7 +1815,7 @@ Provide:
               description: { type: Type.STRING },
               channel: { type: Type.STRING },
               impactSummary: { type: Type.STRING },
-              targetSection: { type: Type.STRING },
+              targetSection: { type: Type.STRING, description: 'One of: overview, field_demo, buildings, opportunities, marketing, adoption, team, reports' },
               draftHeadlineEn: { type: Type.STRING, nullable: true },
               draftHeadlineTe: { type: Type.STRING, nullable: true },
               draftBodyEn: { type: Type.STRING, nullable: true },
@@ -1885,6 +1885,88 @@ ${JSON.stringify(buildingContext, null, 2)}
     res.json({ recommendation: parsed, model });
   } catch (err: unknown) {
     sendGeminiError(res, 'lead-next-action', err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// E. Self-Service AI Interactive Product Demo (Strictly Isolated Sandbox)
+// ---------------------------------------------------------------------------
+app.post('/api/gemini/interactive-demo', async (req, res) => {
+  const apiKey = requireValidApiKey(res);
+  if (!apiKey) return;
+
+  const { message, languagePreference, currentScreen, currentProcess, historySummary } = req.body || {};
+  if (!message || !String(message).trim()) {
+    res.status(400).json({ error: 'Visitor message or question is required.' });
+    return;
+  }
+
+  try {
+    const { ai } = getGeminiClients(apiKey);
+    const prompt = `
+You are the Interactive Product Demo Guide on the public Ivakus website.
+You are speaking directly with an apartment President, Secretary, Treasurer, or resident visiting the website to evaluate Ivakus.
+
+CRITICAL SANDBOX ISOLATION RULE:
+- You are demonstrating ONLY the simulated sample apartment workspace ("Sri Venkateswara Towers · 36 Flats · Tirupati Sample Workspace").
+- NEVER reference, expose, or invent internal CRM buildings, real phone numbers, sales reps, or internal pipeline figures.
+- Remember: Ivakus core apartment app is FREE FOREVER for standalone apartments (15–75 flats).
+- NEVER use the word "community" or Telugu "కమ్యూనిటీ". Say "apartment", "apartment building", "apartment workspace", or "association".
+- Keep explanations crisp, warm, and conversational (2–4 concise sentences per language).
+- Dynamically pick "recommendedScreen" so the interactive product screen on the right switches to match what the visitor is asking about:
+  - 'overview': General intro, setup, free-forever model, elderly-friendly view
+  - 'ledger': Maintenance dues, UPI payment screenshot upload, Treasurer approval, Excel export, flat privacy
+  - 'notices': Official committee notices separated from WhatsApp noise, polls & voting
+  - 'complaints': Water/lift/cleaning maintenance complaints & resolution tracking
+  - 'documents': Bylaws, audit sheets, flat directory & emergency contacts
+
+VISITOR CONTEXT:
+- Preferred Language: ${String(languagePreference || 'Telugu + English')}
+- Currently Viewing Sample Screen: ${String(currentScreen || 'overview')}
+- Visitor's Current Apartment Process: ${String(currentProcess || 'Not shared yet')}
+- Earlier Conversation Summary: ${String(historySummary || 'Initial turn')}
+
+VISITOR MESSAGE:
+"${String(message).trim()}"
+`;
+
+    const schema = {
+      type: Type.OBJECT,
+      properties: {
+        replyEn: { type: Type.STRING, description: 'Clear 2-4 sentence helpful response in English.' },
+        replyTe: { type: Type.STRING, description: 'Natural conversational Andhra Pradesh Telugu equivalent (no word community).' },
+        recommendedScreen: {
+          type: Type.STRING,
+          description: 'Exactly one of: overview, ledger, notices, complaints, documents',
+        },
+        screenHighlightNote: {
+          type: Type.STRING,
+          description: '1 short line pointing out what to notice on that simulated sample screen.',
+        },
+        suggestedQuickReplies: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '2-3 natural short follow-up questions the visitor can click next.',
+        },
+        suggestConversionCta: {
+          type: Type.BOOLEAN,
+          description: 'True if visitor seems ready to book a physical/remote demo or callback for their own apartment.',
+        },
+      },
+      required: [
+        'replyEn',
+        'replyTe',
+        'recommendedScreen',
+        'screenHighlightNote',
+        'suggestedQuickReplies',
+        'suggestConversionCta',
+      ],
+    };
+
+    const { parsed, model } = await generateJsonWithFallback(ai, prompt, IVAKUS_GROUNDING, schema);
+    res.json({ guide: parsed, model });
+  } catch (err: unknown) {
+    sendGeminiError(res, 'interactive-demo', err);
   }
 });
 

@@ -226,11 +226,26 @@ export interface IncentiveRateConfig {
   activationThresholdPct?: number;
 }
 
+export type OperationalRole =
+  | 'Scout'
+  | 'Appointment Coordinator'
+  | 'Sales Executive'
+  | 'Management / Admin';
+
+export interface ExecutiveDemoAvailability {
+  workingDays: BeatDayKey[];
+  startTime: string; // HH:mm e.g. '09:30'
+  endTime: string; // HH:mm e.g. '19:00'
+  slotDurationMinutes: number;
+}
+
 export interface TeamMember {
   id: string;
   name: string;
   title: string;
   role: 'Founder' | 'Field Executive' | 'Technical Lead';
+  operationalRoles?: OperationalRole[];
+  demoAvailability?: ExecutiveDemoAvailability;
   assignedLocalities: TirupatiLocality[];
   weeklyCapacityHours: number;
   dailyQuota?: DailyRepQuota;
@@ -482,6 +497,15 @@ export interface Task {
   escalatedToManager?: boolean;
 }
 
+export type DemoOutcomeLabel =
+  | 'Demo completed'
+  | 'Customer unavailable'
+  | 'No-show'
+  | 'Rescheduled'
+  | 'Interested'
+  | 'Committee discussion required'
+  | 'Not interested';
+
 export interface DemoAppointment {
   id: string;
   buildingId: string;
@@ -495,6 +519,18 @@ export interface DemoAppointment {
   decisionTimeline: string;
   nextStep: string;
   runById: string;
+  demoType?: 'Physical' | 'Remote';
+  confirmationStatus?: 'Pending Confirmation' | 'Confirmed' | 'WhatsApp Queued' | 'Declined';
+  contactName?: string;
+  contactPhone?: string;
+  coordinatorId?: string;
+  outcomeLabel?: DemoOutcomeLabel;
+  outcomeNotes?: string;
+  reminderMinutesBefore?: number;
+  confirmationMessageQueued?: boolean;
+  reminderQueued?: boolean;
+  rescheduledFrom?: string;
+  updatedAt?: string;
 }
 
 export interface OnboardingRecord {
@@ -1015,6 +1051,91 @@ export interface AiDailyBriefingCache {
   }>;
 }
 
+export interface ScoutDuplicateFlag {
+  targetType: 'CRM Building' | 'Discovery Pool' | 'Contact Phone';
+  targetId: string;
+  targetName: string;
+  reason: string;
+}
+
+export interface ScoutSubmission {
+  id: string;
+  scoutId: string;
+  scoutName: string;
+  submittedAt: string;
+  buildingName: string;
+  estimatedFlats: number | null;
+  locality: TirupatiLocality;
+  address: string;
+  gpsCoords?: { lat: number; lng: number };
+  photoDataUrl?: string;
+  watchmanName?: string;
+  watchmanPhone?: string;
+  committeeContactName?: string;
+  committeeContactPhone?: string;
+  committeeContactRole?: ContactRole;
+  observations: string;
+  verificationStatus:
+    | 'Valid Prospect'
+    | 'Duplicate Flagged'
+    | 'Verified & Linked'
+    | 'Merged';
+  qualificationStatus: 'Qualified' | 'Partial' | 'Unqualified';
+  duplicateFlags: ScoutDuplicateFlag[];
+  linkedBuildingId?: string;
+  linkedOpportunityId?: string;
+  linkedPoolId?: string;
+  // Appointment Coordinator tracking linked directly to this prospect
+  coordinatorId?: string;
+  coordinatorCallCount?: number;
+  lastCoordinatorCallAt?: string;
+  coordinatorPresidentContacted?: boolean;
+  coordinatorWhatsappSent?: boolean;
+  coordinatorInterestedInDemo?: 'Pending' | 'Interested' | 'Callback Later' | 'Not Interested';
+  coordinatorRemarks?: string;
+}
+
+export type SelfServiceDemoScreen =
+  | 'overview'
+  | 'ledger'
+  | 'notices'
+  | 'complaints'
+  | 'documents';
+
+export type SelfServiceRequestType =
+  | 'Physical Demo'
+  | 'Remote Demo'
+  | 'Callback'
+  | 'Team Follow-up'
+  | 'None';
+
+export interface SelfServiceDemoSession {
+  id: string;
+  startedAt: string;
+  completedAt?: string;
+  visitorName: string;
+  visitorPhone?: string;
+  buildingName?: string;
+  locality?: TirupatiLocality;
+  estimatedFlats?: number;
+  language: 'English' | 'Telugu' | 'Telugu + English';
+  currentProcess: string;
+  featuresExplored: SelfServiceDemoScreen[];
+  questionsAsked: string[];
+  outcome: 'Active' | 'Completed' | 'Converted to CRM Lead' | 'Abandoned';
+  requestType: SelfServiceRequestType;
+  consentGranted: boolean;
+  linkedBuildingId?: string;
+  linkedOpportunityId?: string;
+  isSimulatedData?: boolean;
+}
+
+export interface DemoReminderConfig {
+  defaultReminderMinutes: 30 | 60 | 120 | 1440;
+  autoQueueConfirmationOnBooking: boolean;
+  autoQueueReminderBeforeDemo: boolean;
+}
+
 export interface CrmState {
   teamMembers: TeamMember[];
   buildings: Building[];
@@ -1041,11 +1162,15 @@ export interface CrmState {
   discoveryHistory?: DiscoveryRunLog[];
   discoverVendors?: DiscoverVendorLead[];
   aiDailyBriefing?: AiDailyBriefingCache;
+  scoutSubmissions?: ScoutSubmission[];
+  selfServiceDemoSessions?: SelfServiceDemoSession[];
+  demoReminderConfig?: DemoReminderConfig;
 }
 
 export type NavSection =
   | 'overview'
   | 'my_work'
+  | 'field_demo'
   | 'buildings'
   | 'opportunities'
   | 'sales_kit'

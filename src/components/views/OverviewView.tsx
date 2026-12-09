@@ -616,6 +616,7 @@ export const OverviewView: React.FC = () => {
     }
     if (
       targetSection === 'my_work' ||
+      targetSection === 'field_demo' ||
       targetSection === 'buildings' ||
       targetSection === 'opportunities' ||
       targetSection === 'adoption' ||
@@ -832,6 +833,33 @@ export const OverviewView: React.FC = () => {
           <ArrowRight className="w-4 h-4 text-zinc-400 shrink-0" />
         </button>
       </div>
+
+      {/* 2a-bis. Field & Demo Operations Live Strip */}
+      <button
+        type="button"
+        onClick={() => setActiveSection('field_demo')}
+        className="w-full text-left bg-white border border-zinc-200 rounded-lg px-4 py-3 hover:border-burgundy-300 transition-colors flex flex-wrap items-center justify-between gap-3"
+      >
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+          <span className="font-semibold text-zinc-900">Field &amp; Demo Ops</span>
+          <span className="text-zinc-600 font-mono tabular-nums">
+            Scout Captures: <strong className="text-zinc-900">{liveSnapshot.fieldAndDemoOps.totalScoutSubmissions}</strong>
+          </span>
+          <span className="text-zinc-600 font-mono tabular-nums">
+            Awaiting Call: <strong className="text-amber-700">{liveSnapshot.fieldAndDemoOps.prospectsAwaitingCallsCount}</strong>
+          </span>
+          <span className="text-zinc-600 font-mono tabular-nums">
+            Demos Tomorrow: <strong className="text-burgundy-700">{liveSnapshot.fieldAndDemoOps.demosTomorrowCount}</strong>
+          </span>
+          <span className="text-zinc-600 font-mono tabular-nums">
+            Demo→Onboarded: <strong className="text-emerald-700">{liveSnapshot.fieldAndDemoOps.demoToOnboardedConversionPct}%</strong>
+          </span>
+        </div>
+        <span className="text-xs font-medium text-burgundy-700 inline-flex items-center gap-1">
+          <span>Open Field &amp; Demo Ops</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </span>
+      </button>
 
       {/* 2a-2. AI Daily Growth Briefing */}
       <div className="bg-white border border-zinc-200 rounded-lg overflow-hidden">

@@ -4335,6 +4335,197 @@ export function computeRepPoolRunway(params: {
     });
 }
 
+// ---------------------------------------------------------------------------
+// Field & Demo Operations Helpers (Roles, Duplicate Detection, Slot Calendar)
+// ---------------------------------------------------------------------------
+
+import type {
+  DemoAppointment as _DemoAppointment,
+  ExecutiveDemoAvailability,
+  OperationalRole,
+  ScoutDuplicateFlag,
+} from '../types/crm';
+
+export const DEFAULT_DEMO_AVAILABILITY: ExecutiveDemoAvailability = {
+  workingDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  startTime: '09:30',
+  endTime: '19:00',
+  slotDurationMinutes: 60,
+};
+
+export function getMemberOperationalRoles(member: TeamMember): OperationalRole[] {
+  if (member.operationalRoles && member.operationalRoles.length > 0) {
+    return member.operationalRoles;
+  }
+  if (member.role === 'Founder') {
+    return ['Management / Admin', 'Appointment Coordinator', 'Sales Executive'];
+  }
+  if (member.role === 'Technical Lead') {
+    return ['Management / Admin'];
+  }
+  return ['Scout', 'Sales Executive'];
+}
+
+export function memberHasOperationalRole(
+  member: TeamMember,
+  targetRole: OperationalRole
+): boolean {
+  return getMemberOperationalRoles(member).includes(targetRole);
+}
+
+export function getExecutiveDemoAvailability(
+  member: TeamMember
+): ExecutiveDemoAvailability {
+  return member.demoAvailability || DEFAULT_DEMO_AVAILABILITY;
+}
+
+export function checkScoutDuplicates(params: {
+  buildingName: string;
+  locality: TirupatiLocality;
+  gpsCoords?: { lat: number; lng: number };
+  phones?: string[];
+  buildings: Building[];
+  discoveryPool: DiscoveryPoolItem[];
+  contacts: Contact[];
+  buildingContacts: BuildingContact[];
+}): ScoutDuplicateFlag[] {
+  const flags: ScoutDuplicateFlag[] = [];
+  const trimmedName = params.buildingName.trim();
+
+  if (trimmedName.length >= 3) {
+    const dupMatches = findDuplicateCandidates(
+      params.buildings,
+      trimmedName,
+      params.locality
+    );
+    for (const m of dupMatches) {
+      flags.push({
+        targetType: 'CRM Building',
+        targetId: m.building.id,
+        targetName: m.building.name,
+        reason: m.reason,
+      });
+    }
+
+    const poolMatch = matchDiscoveryDuplicate(
+      { name: trimmedName, locality: params.locality, gpsCoords: params.gpsCoords },
+      [],
+      params.discoveryPool
+    );
+    if (poolMatch.isDuplicate && poolMatch.matchType === 'pool' && poolMatch.matchedName) {
+      const matchedPoolRecord = params.discoveryPool.find(
+        (p) => p.name.toLowerCase() === poolMatch.matchedName?.toLowerCase()
+      );
+      flags.push({
+        targetType: 'Discovery Pool',
+        targetId: matchedPoolRecord?.id || poolMatch.matchedName,
+        targetName: poolMatch.matchedName,
+        reason: poolMatch.reason || 'Matched in Discovery Pool',
+      });
+    }
+  }
+
+  const seenContactIds = new Set<string>();
+  for (const rawPhone of params.phones || []) {
+    const cleanPhone = rawPhone.trim();
+    if (!cleanPhone) continue;
+    const matched = findContactByPhone(params.contacts, cleanPhone);
+    if (matched && !seenContactIds.has(matched.id)) {
+      seenContactIds.add(matched.id);
+      const link = params.buildingContacts.find((bc) => bc.contactId === matched.id);
+      const linkedBld = link
+        ? params.buildings.find((b) => b.id === link.buildingId)
+        : undefined;
+      flags.push({
+        targetType: 'Contact Phone',
+        targetId: linkedBld?.id || matched.id,
+        targetName: linkedBld
+          ? `${matched.fullName} (${linkedBld.name})`
+          : matched.fullName,
+        reason: `Phone ${matched.phone} already exists in CRM${
+          linkedBld ? ` on ${linkedBld.name}` : ''
+        }`,
+      });
+    }
+  }
+
+  return flags;
+}
+
+export const DEMO_STANDARD_SLOTS = [
+  '09:30',
+  '10:30',
+  '11:30',
+  '12:30',
+  '14:30',
+  '15:30',
+  '16:30',
+  '17:30',
+  '18:30',
+];
+
+export function checkExecutiveSlotAvailability(params: {
+  executive: TeamMember;
+  dateStr: string; // YYYY-MM-DD
+  timeSlot: string; // HH:mm
+  demos: _DemoAppointment[];
+  excludeDemoId?: string;
+}): {
+  available: boolean;
+  reason?: string;
+  conflictingDemo?: _DemoAppointment;
+} {
+  const { executive, dateStr, timeSlot, demos, excludeDemoId } = params;
+  const avail = getExecutiveDemoAvailability(executive);
+
+  // Check working day (Mon..Sat, skip Sun if not configured)
+  const dayCheck = new Date(`${dateStr}T12:00:00+05:30`);
+  const dayIdx = dayCheck.getDay();
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+  const dayLabel = dayNames[dayIdx];
+  if (dayLabel === 'Sun' || !avail.workingDays.includes(dayLabel as BeatDayKey)) {
+    return {
+      available: false,
+      reason: `${executive.name} is off on ${dayLabel}`,
+    };
+  }
+
+  if (timeSlot < avail.startTime || timeSlot > avail.endTime) {
+    return {
+      available: false,
+      reason: `Outside working hours (${avail.startTime}–${avail.endTime})`,
+    };
+  }
+
+  const slotStartMin =
+    Number(timeSlot.slice(0, 2)) * 60 + Number(timeSlot.slice(3, 5));
+  const duration = avail.slotDurationMinutes || 60;
+
+  for (const demo of demos) {
+    if (excludeDemoId && demo.id === excludeDemoId) continue;
+    if (demo.runById !== executive.id) continue;
+    if (demo.status === 'Cancelled' || demo.status === 'Skipped') continue;
+
+    const demoDate = demo.scheduledAt.slice(0, 10);
+    if (demoDate !== dateStr) continue;
+
+    const demoTime = demo.scheduledAt.slice(11, 16);
+    const demoMin =
+      Number(demoTime.slice(0, 2)) * 60 + Number(demoTime.slice(3, 5));
+
+    if (Math.abs(demoMin - slotStartMin) < duration) {
+      return {
+        available: false,
+        reason: `Double-booking conflict with ${demoTime} demo`,
+        conflictingDemo: demo,
+      };
+    }
+  }
+
+  return { available: true };
+}
+
+
 
 
 

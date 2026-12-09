@@ -2827,6 +2827,43 @@ export const SEED_AUTOMATION_RULES: AutomationRule[] = [
     stopConditions: ['Sales outreach stops permanently; hands off to Adoption'],
     active: true,
   },
+  {
+    id: 'rul_07',
+    name: 'Demo Booked → WhatsApp Confirmation Prep (Requires Connected Channel)',
+    triggerStage: 'QUALIFIED',
+    triggerEvent: 'Appointment Coordinator books Physical or Remote Demo slot',
+    eligibleAudience: 'Apartment President / Secretary / Committee',
+    assetId: 'mkt_s3_10',
+    channel: 'CRM WhatsApp Campaign',
+    communicationPermission: 'Requires DPDP Consent + WhatsApp Cloud Connected + Human Approval',
+    delayLabel: 'Immediate draft on Demo Scheduled',
+    frequencyCap: 'Max 1 confirmation draft per booking',
+    exclusionConditions: [
+      'WhatsApp Business Cloud webhook not connected (queued for manual copy/send)',
+      'Appointment cancelled or declined',
+    ],
+    humanApprovalRequired: true,
+    stopConditions: ['Demo status becomes Cancelled or Completed'],
+    active: true,
+  },
+  {
+    id: 'rul_08',
+    name: 'Demo Reminder → Configurable Pre-Demo Nudge',
+    triggerStage: 'QUALIFIED',
+    triggerEvent: 'Configurable interval (30m / 60m / 2h / 24h) before booked demo',
+    eligibleAudience: 'Committee Attendees & Assigned Sales Executive',
+    assetId: 'mkt_s3_10',
+    channel: 'CRM WhatsApp Campaign',
+    communicationPermission: 'Requires Human Approval before WhatsApp send',
+    delayLabel: 'Configurable (default 2 hours before demo)',
+    frequencyCap: 'Max 1 reminder per scheduled demo',
+    exclusionConditions: [
+      'Appointment status is Completed, Cancelled, or No-show',
+    ],
+    humanApprovalRequired: true,
+    stopConditions: ['Demo started or rescheduled'],
+    active: true,
+  },
 ];
 
 export const SEED_ASSET_SHARES: AssetShareEvent[] = [

@@ -23,10 +23,13 @@ import {
   CrmState,
   DailyRepQuota,
   DemoAppointment,
+  DemoOutcomeLabel,
+  DemoReminderConfig,
   DiscoverVendorLead,
   DiscoveryPoolItem,
   DiscoveryRunLog,
   DiscoverySourceType,
+  ExecutiveDemoAvailability,
   ExternalAdCampaign,
   ExternalAdChannel,
   ExternalCampaignStatus,
@@ -38,6 +41,7 @@ import {
   MarketingSalesExpense,
   NavSection,
   OnboardingRecord,
+  OperationalRole,
   Opportunity,
   OpportunityDisposition,
   OpportunityStage,
@@ -45,6 +49,10 @@ import {
   PreferredLanguage,
   QualificationInputs,
   QualificationTemperature,
+  ScoutSubmission,
+  SelfServiceDemoScreen,
+  SelfServiceDemoSession,
+  SelfServiceRequestType,
   StageSpecificFields,
   StageTransition,
   SubStageCheckpointStatus,
@@ -58,6 +66,8 @@ import {
   addWorkingDaysKolkata,
   ALL_SUB_STAGES,
   buildDefaultCheckpoints,
+  checkExecutiveSlotAvailability,
+  checkScoutDuplicates,
   COMMITTEE_ROLES,
   computeDiscoveryPriorityScore,
   computeQualificationScore,
@@ -169,6 +179,72 @@ export interface DiscoveryPoolCandidateInput {
   readinessStatus?: 'Occupied / Ready' | 'Under Construction';
   skipFutureQuarantine?: boolean;
   notes?: string;
+}
+
+export interface ScoutSubmissionInput {
+  buildingName?: string;
+  estimatedFlats: number | null;
+  locality: TirupatiLocality;
+  address: string;
+  gpsCoords?: { lat: number; lng: number };
+  photoDataUrl?: string;
+  watchmanName?: string;
+  watchmanPhone?: string;
+  committeeContactName?: string;
+  committeeContactPhone?: string;
+  committeeContactRole?: ContactRole;
+  observations: string;
+}
+
+export interface CoordinatorOutreachInput {
+  presidentContacted?: boolean;
+  whatsappSent?: boolean;
+  interestedInDemo?: ScoutSubmission['coordinatorInterestedInDemo'];
+  remarks?: string;
+  logCallAttempt?: boolean;
+  callOutcome?: string;
+}
+
+export interface FieldDemoBookingInput {
+  buildingId: string;
+  opportunityId?: string;
+  submissionId?: string;
+  contactName?: string;
+  contactPhone?: string;
+  attendeeRoles: ContactRole[];
+  demoType: 'Physical' | 'Remote';
+  dateStr: string;
+  timeSlot: string;
+  location: string;
+  runById: string;
+  notes?: string;
+}
+
+export interface FieldDemoOutcomeInput {
+  outcomeLabel: DemoOutcomeLabel;
+  attendeeRoles: ContactRole[];
+  featuresShown: string[];
+  objectionsRaised: string[];
+  decisionTimeline: string;
+  nextStep: string;
+  followUpDate?: string;
+  remarks?: string;
+}
+
+export interface SelfServiceConversionInput {
+  sessionId?: string;
+  visitorName: string;
+  visitorPhone: string;
+  buildingName: string;
+  locality: TirupatiLocality;
+  estimatedFlats: number;
+  requestType: Exclude<SelfServiceRequestType, 'None'>;
+  consentGranted: boolean;
+  preferredSlotNote?: string;
+  language: 'English' | 'Telugu' | 'Telugu + English';
+  currentProcess: string;
+  featuresExplored: SelfServiceDemoScreen[];
+  questionsAsked: string[];
 }
 
 interface CrmContextValue {
@@ -458,6 +534,45 @@ interface CrmContextValue {
     id: string,
     stage: DiscoverVendorLead['stage']
   ) => void;
+
+  // Field & Demo Operations Workflows
+  submitScoutBuilding: (input: ScoutSubmissionInput) => ScoutSubmission;
+  verifyScoutSubmissionAsNew: (submissionId: string) => { building: Building; opportunity: Opportunity } | null;
+  mergeScoutSubmissionIntoExisting: (submissionId: string, targetBuildingId: string) => void;
+  recordCoordinatorOutreach: (submissionId: string, input: CoordinatorOutreachInput) => void;
+  bookFieldDemoAppointment: (
+    input: FieldDemoBookingInput
+  ) => { ok: boolean; error?: string; demo?: DemoAppointment };
+  rescheduleOrUpdateDemo: (
+    demoId: string,
+    patch: {
+      dateStr?: string;
+      timeSlot?: string;
+      runById?: string;
+      demoType?: 'Physical' | 'Remote';
+      location?: string;
+      status?: DemoAppointment['status'];
+      confirmationStatus?: DemoAppointment['confirmationStatus'];
+      contactName?: string;
+      contactPhone?: string;
+      reason?: string;
+    }
+  ) => { ok: boolean; error?: string };
+  recordFieldDemoOutcome: (demoId: string, input: FieldDemoOutcomeInput) => void;
+  updateMemberOperationalConfig: (
+    memberId: string,
+    patch: {
+      operationalRoles?: OperationalRole[];
+      demoAvailability?: ExecutiveDemoAvailability;
+    }
+  ) => void;
+  updateDemoReminderConfig: (patch: Partial<DemoReminderConfig>) => void;
+  recordSelfServiceDemoSession: (
+    session: Omit<SelfServiceDemoSession, 'id' | 'startedAt'> & { id?: string; startedAt?: string }
+  ) => SelfServiceDemoSession;
+  convertSelfServiceDemoToLead: (
+    input: SelfServiceConversionInput
+  ) => { building: Building; opportunity: Opportunity; session: SelfServiceDemoSession } | null;
 }
 
 const CrmContext = createContext<CrmContextValue | null>(null);
@@ -855,12 +970,34 @@ function loadInitialState(): CrmState {
             ? [...baseActivities, ...SEED_CRM_DATA.activities.filter((a) => Number(a.id.replace('act_', '')) >= 39)]
             : baseActivities;
 
+        const seedDemoById = new Map(SEED_CRM_DATA.demos.map((d) => [d.id, d]));
         const hydratedDemos: DemoAppointment[] = (
           Array.isArray(parsed.demos) ? parsed.demos : SEED_CRM_DATA.demos
-        ).map((d) => ({
-          ...d,
-          status: normalizeDemoStatus(String(d.status || 'Scheduled')),
-        }));
+        ).map((d) => {
+          const seedDemo = seedDemoById.get(d.id);
+          return {
+            ...seedDemo,
+            ...d,
+            status: normalizeDemoStatus(String(d.status || 'Scheduled')),
+            demoType: d.demoType || seedDemo?.demoType || 'Physical',
+            confirmationStatus: d.confirmationStatus || seedDemo?.confirmationStatus || 'Confirmed',
+          };
+        });
+
+        const seedTeamById = new Map(SEED_CRM_DATA.teamMembers.map((m) => [m.id, m]));
+        const hydratedTeamMembers: TeamMember[] = (
+          Array.isArray(parsed.teamMembers) && parsed.teamMembers.length > 0
+            ? parsed.teamMembers
+            : SEED_CRM_DATA.teamMembers
+        ).map((m) => {
+          const seedMem = seedTeamById.get(m.id);
+          return {
+            ...seedMem,
+            ...m,
+            operationalRoles: m.operationalRoles || seedMem?.operationalRoles,
+            demoAvailability: m.demoAvailability || seedMem?.demoAvailability,
+          };
+        });
 
         const hydratedTransitions: StageTransition[] = (
           Array.isArray(parsed.stageTransitions)
@@ -875,6 +1012,7 @@ function loadInitialState(): CrmState {
         return runAutomatedSlaAndDeferredPass({
           ...(SEED_CRM_DATA as CrmState),
           ...(parsed as CrmState),
+          teamMembers: hydratedTeamMembers,
           buildings: hydratedBuildings,
           opportunities: hydratedOpps,
           activities: hydratedActivities,
@@ -971,6 +1109,20 @@ function loadInitialState(): CrmState {
               ? parsed.discoverVendors
               : SEED_CRM_DATA.discoverVendors || [],
           aiDailyBriefing: parsed.aiDailyBriefing || SEED_CRM_DATA.aiDailyBriefing,
+          scoutSubmissions:
+            Array.isArray(parsed.scoutSubmissions)
+              ? parsed.scoutSubmissions
+              : SEED_CRM_DATA.scoutSubmissions || [],
+          selfServiceDemoSessions:
+            Array.isArray(parsed.selfServiceDemoSessions)
+              ? parsed.selfServiceDemoSessions
+              : SEED_CRM_DATA.selfServiceDemoSessions || [],
+          demoReminderConfig: parsed.demoReminderConfig
+            ? {
+                ...(SEED_CRM_DATA.demoReminderConfig as DemoReminderConfig),
+                ...parsed.demoReminderConfig,
+              }
+            : SEED_CRM_DATA.demoReminderConfig,
         });
       }
     }
@@ -987,6 +1139,9 @@ function loadInitialState(): CrmState {
     discoveryHistory: SEED_CRM_DATA.discoveryHistory || [],
     discoverVendors: SEED_CRM_DATA.discoverVendors || [],
     aiDailyBriefing: SEED_CRM_DATA.aiDailyBriefing,
+    scoutSubmissions: SEED_CRM_DATA.scoutSubmissions || [],
+    selfServiceDemoSessions: SEED_CRM_DATA.selfServiceDemoSessions || [],
+    demoReminderConfig: SEED_CRM_DATA.demoReminderConfig,
   });
 }
 
@@ -4767,6 +4922,1297 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     pushToast({ type: 'success', title: `Discover partner moved to ${stage}` });
   };
 
+  // ---------------------------------------------------------------------------
+  // Field & Demo Operations Workflows
+  // ---------------------------------------------------------------------------
+  const getDefaultCoordinatorId = (members: TeamMember[]) => {
+    const coordinator =
+      members.find(
+        (m) =>
+          m.active &&
+          (m.operationalRoles?.includes('Appointment Coordinator') || m.role === 'Founder')
+      ) || members[0];
+    return coordinator?.id || 'usr_vinay';
+  };
+
+  const buildCrmFromScoutSubmission = (
+    submission: ScoutSubmission,
+    prevState: CrmState,
+    now: string
+  ): {
+    building: Building;
+    opportunity: Opportunity;
+    newContacts: Contact[];
+    newBuildingContacts: BuildingContact[];
+    activity: Activity;
+    transition: StageTransition;
+    coordinatorTask: Task;
+  } => {
+    const coordinatorId = submission.coordinatorId || getDefaultCoordinatorId(prevState.teamMembers);
+    const flats = submission.estimatedFlats && submission.estimatedFlats > 0 ? Math.round(submission.estimatedFlats) : 0;
+    const outOfSeg = isOutOfSegmentFlats(flats);
+    const buildingId = `bld_sct_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const oppId = `opp_sct_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+
+    const building: Building = {
+      id: buildingId,
+      publicRef: generatePublicRef(),
+      name: submission.buildingName.trim() || `Unnamed Apartment (${submission.locality})`,
+      aliases: [],
+      address: submission.address.trim() || `${submission.locality}, Tirupati`,
+      locality: submission.locality,
+      zone: ZONE_BY_LOCALITY[submission.locality] || 'Zone 1 · Tiruchanur Core',
+      estimatedFlats: flats,
+      flatCountConfidence: flats > 0 ? 'Medium' : 'Low',
+      flatCountSource: 'Physical Visit',
+      buildingSegment: computeSegment(flats),
+      buildingType: 'Standalone Apartment',
+      hasAssociation: true,
+      currentTools: ['WhatsApp group'],
+      prospectSource: 'Field Sweep',
+      sourceCampaignOrReferral: `Field Scout · ${submission.scoutName}`,
+      assignedExecutiveId: coordinatorId,
+      gpsCoords: submission.gpsCoords,
+      notes: `Scouted by ${submission.scoutName}: ${submission.observations}`,
+      createdAt: now,
+      updatedAt: now,
+      isDemoData: true,
+    };
+
+    const newContacts: Contact[] = [];
+    const newBuildingContacts: BuildingContact[] = [];
+
+    if (submission.committeeContactName?.trim() || submission.committeeContactPhone?.trim()) {
+      const cid = `cnt_sct_c_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+      newContacts.push({
+        id: cid,
+        fullName: submission.committeeContactName?.trim() || 'Committee Contact',
+        phone: submission.committeeContactPhone?.trim() || '+91 00000 00000',
+        preferredLanguage: 'Telugu',
+        preferredChannel: 'Phone',
+        notes: `Captured during field scout of ${building.name}`,
+        createdAt: now,
+      });
+      newBuildingContacts.push({
+        id: `bc_sct_c_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        buildingId,
+        contactId: cid,
+        role: submission.committeeContactRole || 'President',
+        isDecisionMaker: true,
+        contactPurpose: 'Committee coordination',
+        consentStatus: 'Pending',
+        consentMethod: 'Not yet asked',
+        lastInteractionAt: now,
+      });
+    }
+
+    if (submission.watchmanName?.trim() || submission.watchmanPhone?.trim()) {
+      const wid = `cnt_sct_w_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+      newContacts.push({
+        id: wid,
+        fullName: submission.watchmanName?.trim() || 'Gate Watchman',
+        phone: submission.watchmanPhone?.trim() || '+91 00000 00000',
+        preferredLanguage: 'Telugu',
+        preferredChannel: 'In-person',
+        notes: `Gate contact captured by ${submission.scoutName}`,
+        createdAt: now,
+      });
+      newBuildingContacts.push({
+        id: `bc_sct_w_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        buildingId,
+        contactId: wid,
+        role: 'Watchman',
+        isDecisionMaker: false,
+        contactPurpose: 'Sales follow-up',
+        consentStatus: 'Pending',
+        consentMethod: 'Not yet asked',
+        lastInteractionAt: now,
+      });
+    }
+
+    const primaryCid = newBuildingContacts[0]?.contactId;
+    const subStage: OpportunitySubStage = newBuildingContacts.some((bc) => COMMITTEE_ROLES.has(bc.role))
+      ? 'PROSP_COMMITTEE_CONTACT_IDENTIFIED'
+      : 'PROSP_BASIC_DETAILS_CAPTURED';
+
+    const opportunity: Opportunity = {
+      id: oppId,
+      buildingId,
+      primaryContactId: primaryCid,
+      scope: 'core_app',
+      stage: 'PROSPECTING',
+      subStage,
+      stageEnteredAt: now,
+      subStageEnteredAt: now,
+      pausedSlaDurationMs: 0,
+      checkpoints: buildDefaultCheckpoints(subStage, now, { activeDueDate: PROTOTYPE_TODAY }),
+      disposition: outOfSeg ? 'OUT_OF_SEGMENT' : 'OPEN',
+      dispositionReason: outOfSeg
+        ? flats < 10
+          ? 'Below 10 flats (<10 out-of-segment threshold)'
+          : 'Above 100 flats (>100 out-of-segment threshold)'
+        : undefined,
+      ownerId: coordinatorId,
+      leadSource: 'Field Sweep',
+      qualificationStatus: submission.qualificationStatus,
+      committeeAccess: newBuildingContacts.some((bc) => bc.isDecisionMaker)
+        ? 'Direct Decision-Maker'
+        : newBuildingContacts.length > 0
+          ? 'Indirect'
+          : 'None',
+      mainObjection: 'Awaiting coordinator discovery call',
+      decisionTiming: 'Unknown',
+      nextAction: 'Coordinator call to President / Committee & book demo',
+      nextActionDate: PROTOTYPE_TODAY,
+      createdAt: now,
+      updatedAt: now,
+      isAssisted: true,
+    };
+
+    const activity: Activity = {
+      id: `act_sct_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      buildingId,
+      contactId: primaryCid,
+      opportunityId: oppId,
+      subStage,
+      executiveId: submission.scoutId,
+      type: 'Field visit',
+      visitKind: 'New Lead',
+      timestamp: now,
+      outcome: `Field Scout captured ${building.name} (${flats > 0 ? `${flats} flats` : 'flats unknown'}, ${building.locality})`,
+      notes: submission.observations,
+      nextAction: 'Coordinator outreach to schedule product demo',
+      nextActionDate: PROTOTYPE_TODAY,
+    };
+
+    const transition: StageTransition = {
+      id: `tr_sct_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      opportunityId: oppId,
+      buildingId,
+      fromStage: null,
+      toStage: 'PROSPECTING',
+      fromSubStage: null,
+      toSubStage: subStage,
+      fromDisposition: null,
+      toDisposition: opportunity.disposition,
+      userId: submission.scoutId,
+      timestamp: now,
+      reason: 'Field scout capture verified',
+      evidenceActivityId: activity.id,
+      evidenceSummary: activity.outcome,
+    };
+
+    const coordinatorTask: Task = {
+      id: `tsk_coord_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      buildingId,
+      opportunityId: oppId,
+      contactId: primaryCid,
+      title: `Call President & book demo — ${building.name}`,
+      type: 'Follow-up',
+      dueDate: `${PROTOTYPE_TODAY}T17:00:00`,
+      assignedOwnerId: coordinatorId,
+      priority: 'High',
+      context: `Scouted by ${submission.scoutName}. ${submission.observations}`,
+      expectedOutcome: 'Explain Ivakus & schedule Physical/Remote demo with Sales Executive',
+      status: 'Open',
+    };
+
+    return {
+      building,
+      opportunity,
+      newContacts,
+      newBuildingContacts,
+      activity,
+      transition,
+      coordinatorTask,
+    };
+  };
+
+  const submitScoutBuilding: CrmContextValue['submitScoutBuilding'] = (input) => {
+    const now = new Date().toISOString();
+    const resolvedName = input.buildingName?.trim() || `Unnamed Apartment (${input.locality})`;
+    const flags = checkScoutDuplicates({
+      buildingName: resolvedName,
+      locality: input.locality,
+      gpsCoords: input.gpsCoords,
+      phones: [input.watchmanPhone || '', input.committeeContactPhone || ''],
+      buildings: state.buildings,
+      discoveryPool: state.discoveryPool || [],
+      contacts: state.contacts,
+      buildingContacts: state.buildingContacts,
+    });
+
+    const hasCommittee = Boolean(input.committeeContactPhone?.trim() && input.committeeContactName?.trim());
+    const hasFlats = Boolean(input.estimatedFlats && input.estimatedFlats > 0);
+    const qualStatus: ScoutSubmission['qualificationStatus'] =
+      hasFlats && (hasCommittee || Boolean(input.watchmanPhone?.trim()))
+        ? 'Qualified'
+        : hasFlats || input.watchmanPhone?.trim() || input.committeeContactPhone?.trim()
+          ? 'Partial'
+          : 'Unqualified';
+
+    const coordinatorId = getDefaultCoordinatorId(state.teamMembers);
+    const baseSubmission: ScoutSubmission = {
+      id: `sct_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      scoutId: currentUserId,
+      scoutName: currentUser.name,
+      submittedAt: now,
+      buildingName: resolvedName,
+      estimatedFlats: input.estimatedFlats && input.estimatedFlats > 0 ? Math.round(input.estimatedFlats) : null,
+      locality: input.locality,
+      address: input.address.trim() || `${input.locality}, Tirupati`,
+      gpsCoords: input.gpsCoords,
+      photoDataUrl: input.photoDataUrl,
+      watchmanName: input.watchmanName?.trim() || undefined,
+      watchmanPhone: input.watchmanPhone?.trim() || undefined,
+      committeeContactName: input.committeeContactName?.trim() || undefined,
+      committeeContactPhone: input.committeeContactPhone?.trim() || undefined,
+      committeeContactRole: input.committeeContactRole || 'President',
+      observations: input.observations.trim() || 'Field scout observation captured.',
+      verificationStatus: flags.length > 0 ? 'Duplicate Flagged' : 'Valid Prospect',
+      qualificationStatus: qualStatus,
+      duplicateFlags: flags,
+      coordinatorId,
+      coordinatorCallCount: 0,
+      coordinatorPresidentContacted: false,
+      coordinatorWhatsappSent: false,
+      coordinatorInterestedInDemo: 'Pending',
+    };
+
+    if (flags.length > 0) {
+      setState((prev) => ({
+        ...prev,
+        scoutSubmissions: [baseSubmission, ...(prev.scoutSubmissions || [])],
+      }));
+      pushToast({
+        type: 'info',
+        title: `Possible duplicate flagged (${flags.length})`,
+        detail: `${resolvedName} saved in Scout Log for Coordinator verification without overwriting existing CRM records.`,
+      });
+      return baseSubmission;
+    }
+
+    let finalSubmission = baseSubmission;
+    setState((prev) => {
+      const crmRecords = buildCrmFromScoutSubmission(baseSubmission, prev, now);
+      finalSubmission = {
+        ...baseSubmission,
+        linkedBuildingId: crmRecords.building.id,
+        linkedOpportunityId: crmRecords.opportunity.id,
+      };
+      return {
+        ...prev,
+        buildings: [crmRecords.building, ...prev.buildings],
+        contacts: [...crmRecords.newContacts, ...prev.contacts],
+        buildingContacts: [...crmRecords.newBuildingContacts, ...prev.buildingContacts],
+        opportunities: [crmRecords.opportunity, ...prev.opportunities],
+        activities: [crmRecords.activity, ...prev.activities],
+        stageTransitions: [crmRecords.transition, ...prev.stageTransitions],
+        tasks: [crmRecords.coordinatorTask, ...prev.tasks],
+        scoutSubmissions: [finalSubmission, ...(prev.scoutSubmissions || [])],
+      };
+    });
+
+    pushToast({
+      type: 'success',
+      title: `Prospect submitted: ${resolvedName}`,
+      detail: 'Added to CRM & queued for Appointment Coordinator call.',
+    });
+    return finalSubmission;
+  };
+
+  const verifyScoutSubmissionAsNew: CrmContextValue['verifyScoutSubmissionAsNew'] = (submissionId) => {
+    const existing = (state.scoutSubmissions || []).find((s) => s.id === submissionId);
+    if (!existing) return null;
+    if (existing.linkedBuildingId) {
+      const b = state.buildings.find((x) => x.id === existing.linkedBuildingId);
+      const o = state.opportunities.find((x) => x.id === existing.linkedOpportunityId);
+      if (b && o) return { building: b, opportunity: o };
+    }
+    const now = new Date().toISOString();
+    const crmRecords = buildCrmFromScoutSubmission(existing, state, now);
+    setState((prev) => ({
+      ...prev,
+      buildings: [crmRecords.building, ...prev.buildings],
+      contacts: [...crmRecords.newContacts, ...prev.contacts],
+      buildingContacts: [...crmRecords.newBuildingContacts, ...prev.buildingContacts],
+      opportunities: [crmRecords.opportunity, ...prev.opportunities],
+      activities: [crmRecords.activity, ...prev.activities],
+      stageTransitions: [crmRecords.transition, ...prev.stageTransitions],
+      tasks: [crmRecords.coordinatorTask, ...prev.tasks],
+      scoutSubmissions: (prev.scoutSubmissions || []).map((s) =>
+        s.id === submissionId
+          ? {
+              ...s,
+              verificationStatus: 'Verified & Linked',
+              linkedBuildingId: crmRecords.building.id,
+              linkedOpportunityId: crmRecords.opportunity.id,
+            }
+          : s
+      ),
+    }));
+    pushToast({
+      type: 'success',
+      title: `Verified as new CRM building: ${crmRecords.building.name}`,
+      detail: 'Original scout record preserved and linked.',
+    });
+    return { building: crmRecords.building, opportunity: crmRecords.opportunity };
+  };
+
+  const mergeScoutSubmissionIntoExisting: CrmContextValue['mergeScoutSubmissionIntoExisting'] = (
+    submissionId,
+    targetBuildingId
+  ) => {
+    const submission = (state.scoutSubmissions || []).find((s) => s.id === submissionId);
+    const targetBld = state.buildings.find((b) => b.id === targetBuildingId);
+    if (!submission || !targetBld) return;
+
+    const now = new Date().toISOString();
+    const targetOpp = getPrimaryOpportunity(state.opportunities, targetBld.id);
+
+    setState((prev) => {
+      const addedContacts: Contact[] = [];
+      const addedLinks: BuildingContact[] = [];
+
+      const maybeAttachPhone = (nameStr?: string, phoneStr?: string, role: ContactRole = 'President', isDm = true) => {
+        if (!phoneStr?.trim()) return;
+        const digits = phoneStr.replace(/\D/g, '').slice(-10);
+        const already = prev.contacts.some((c) => c.phone.replace(/\D/g, '').slice(-10) === digits);
+        if (already) return;
+        const cid = `cnt_mrg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+        addedContacts.push({
+          id: cid,
+          fullName: nameStr?.trim() || `${role} (${targetBld.name})`,
+          phone: phoneStr.trim(),
+          preferredLanguage: 'Telugu',
+          preferredChannel: 'Phone',
+          notes: `Merged from scout submission (${submission.scoutName})`,
+          createdAt: now,
+        });
+        addedLinks.push({
+          id: `bc_mrg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          buildingId: targetBld.id,
+          contactId: cid,
+          role,
+          isDecisionMaker: isDm,
+          contactPurpose: isDm ? 'Committee coordination' : 'Sales follow-up',
+          consentStatus: 'Pending',
+          consentMethod: 'Not yet asked',
+          lastInteractionAt: now,
+        });
+      };
+
+      maybeAttachPhone(
+        submission.committeeContactName,
+        submission.committeeContactPhone,
+        submission.committeeContactRole || 'President',
+        true
+      );
+      maybeAttachPhone(submission.watchmanName, submission.watchmanPhone, 'Watchman', false);
+
+      const act: Activity = {
+        id: `act_sct_mrg_${Date.now()}`,
+        buildingId: targetBld.id,
+        opportunityId: targetOpp?.id,
+        executiveId: currentUserId,
+        type: 'Field visit',
+        visitKind: 'Follow-up',
+        timestamp: now,
+        outcome: `Merged duplicate scout capture from ${submission.scoutName}`,
+        notes: submission.observations,
+      };
+
+      return {
+        ...prev,
+        contacts: [...addedContacts, ...prev.contacts],
+        buildingContacts: [...addedLinks, ...prev.buildingContacts],
+        activities: [act, ...prev.activities],
+        scoutSubmissions: (prev.scoutSubmissions || []).map((s) =>
+          s.id === submissionId
+            ? {
+                ...s,
+                verificationStatus: 'Merged',
+                linkedBuildingId: targetBld.id,
+                linkedOpportunityId: targetOpp?.id,
+                coordinatorRemarks: `${s.coordinatorRemarks ? `${s.coordinatorRemarks} · ` : ''}Merged into ${targetBld.name}`,
+              }
+            : s
+        ),
+      };
+    });
+
+    pushToast({
+      type: 'success',
+      title: `Merged scout notes into ${targetBld.name}`,
+      detail: 'Original scout submission preserved for audit.',
+    });
+  };
+
+  const recordCoordinatorOutreach: CrmContextValue['recordCoordinatorOutreach'] = (
+    submissionId,
+    input
+  ) => {
+    const submission = (state.scoutSubmissions || []).find((s) => s.id === submissionId);
+    if (!submission) return;
+    const now = new Date().toISOString();
+
+    setState((prev) => {
+      const nextSubmissions = (prev.scoutSubmissions || []).map((s) => {
+        if (s.id !== submissionId) return s;
+        return {
+          ...s,
+          coordinatorId: currentUserId,
+          coordinatorCallCount: (s.coordinatorCallCount || 0) + (input.logCallAttempt ? 1 : 0),
+          lastCoordinatorCallAt: input.logCallAttempt ? now : s.lastCoordinatorCallAt,
+          coordinatorPresidentContacted:
+            input.presidentContacted ?? s.coordinatorPresidentContacted,
+          coordinatorWhatsappSent: input.whatsappSent ?? s.coordinatorWhatsappSent,
+          coordinatorInterestedInDemo:
+            input.interestedInDemo ?? s.coordinatorInterestedInDemo,
+          coordinatorRemarks:
+            input.remarks !== undefined ? input.remarks : s.coordinatorRemarks,
+        };
+      });
+
+      const extraActivities: Activity[] = [];
+      if (submission.linkedBuildingId && (input.logCallAttempt || input.remarks || input.whatsappSent)) {
+        extraActivities.push({
+          id: `act_coord_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          buildingId: submission.linkedBuildingId,
+          opportunityId: submission.linkedOpportunityId,
+          executiveId: currentUserId,
+          type: input.whatsappSent && !input.logCallAttempt ? 'WhatsApp message' : 'Call',
+          isTwoWayResponse: Boolean(input.presidentContacted || input.interestedInDemo === 'Interested'),
+          timestamp: now,
+          outcome:
+            input.callOutcome ||
+            (input.interestedInDemo === 'Interested'
+              ? 'President/Committee interested in Ivakus demo'
+              : input.presidentContacted
+                ? 'Spoke with President/Committee'
+                : 'Coordinator outreach attempt logged'),
+          notes: input.remarks || submission.coordinatorRemarks || 'Appointment coordination call.',
+        });
+      }
+
+      const nextOpps = prev.opportunities.map((o) => {
+        if (o.id !== submission.linkedOpportunityId) return o;
+        if (input.interestedInDemo === 'Interested' && o.stage === 'PROSPECTING') {
+          return {
+            ...o,
+            stage: 'COMMITTEE_ENGAGEMENT' as OpportunityStage,
+            subStage: 'CE_DEMO_OFFERED' as OpportunitySubStage,
+            stageEnteredAt: now,
+            subStageEnteredAt: now,
+            nextAction: 'Assign Sales Executive & book demo slot',
+            updatedAt: now,
+          };
+        }
+        return {
+          ...o,
+          nextAction: input.remarks ? `Coordinator: ${input.remarks.slice(0, 65)}` : o.nextAction,
+          updatedAt: now,
+        };
+      });
+
+      return {
+        ...prev,
+        scoutSubmissions: nextSubmissions,
+        activities: [...extraActivities, ...prev.activities],
+        opportunities: nextOpps,
+      };
+    });
+
+    pushToast({
+      type: 'success',
+      title: 'Coordinator outreach saved',
+      detail: submission.buildingName,
+    });
+  };
+
+  const bookFieldDemoAppointment: CrmContextValue['bookFieldDemoAppointment'] = (input) => {
+    const executive = state.teamMembers.find((m) => m.id === input.runById);
+    if (!executive) {
+      return { ok: false, error: 'Selected Sales Executive not found.' };
+    }
+
+    const slotCheck = checkExecutiveSlotAvailability({
+      executive,
+      dateStr: input.dateStr,
+      timeSlot: input.timeSlot,
+      demos: state.demos,
+    });
+    if (!slotCheck.available) {
+      pushToast({
+        type: 'error',
+        title: 'Slot conflict / unavailable',
+        detail: slotCheck.reason,
+      });
+      return { ok: false, error: slotCheck.reason || 'Executive unavailable for this slot.' };
+    }
+
+    const building = state.buildings.find((b) => b.id === input.buildingId);
+    const linkedOpp =
+      (input.opportunityId
+        ? state.opportunities.find((o) => o.id === input.opportunityId)
+        : undefined) || getPrimaryOpportunity(state.opportunities, input.buildingId);
+
+    if (!building || !linkedOpp) {
+      return { ok: false, error: 'Building or CRM opportunity not found.' };
+    }
+
+    const now = new Date().toISOString();
+    const scheduledAt = `${input.dateStr}T${input.timeSlot}:00+05:30`;
+    const reminderCfg = state.demoReminderConfig || {
+      defaultReminderMinutes: 120 as const,
+      autoQueueConfirmationOnBooking: true,
+      autoQueueReminderBeforeDemo: true,
+    };
+
+    const demo: DemoAppointment = {
+      id: `dem_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      buildingId: building.id,
+      opportunityId: linkedOpp.id,
+      scheduledAt,
+      location:
+        input.location.trim() ||
+        (input.demoType === 'Remote'
+          ? 'Google Meet / WhatsApp Video Demo'
+          : `${building.name} Lobby / Association Room, ${building.locality}`),
+      status: 'Scheduled',
+      demoType: input.demoType,
+      confirmationStatus: 'Confirmed',
+      contactName: input.contactName?.trim() || undefined,
+      contactPhone: input.contactPhone?.trim() || undefined,
+      coordinatorId: currentUserId,
+      attendeeRoles: input.attendeeRoles.length > 0 ? input.attendeeRoles : ['President'],
+      featuresShown: ['Money Ledger', 'Notices'],
+      objectionsRaised: [],
+      decisionTimeline: 'TBD',
+      nextStep: input.notes?.trim() || `Conduct ${input.demoType.toLowerCase()} demo & capture decision`,
+      runById: executive.id,
+      reminderMinutesBefore: reminderCfg.defaultReminderMinutes,
+      confirmationMessageQueued: reminderCfg.autoQueueConfirmationOnBooking,
+      reminderQueued: reminderCfg.autoQueueReminderBeforeDemo,
+      updatedAt: now,
+    };
+
+    const newApprovals: ApprovalItem[] = [];
+    const dateFriendly = `${input.dateStr} at ${input.timeSlot}`;
+    const contactGreeting = input.contactName?.trim() ? ` ${input.contactName.trim()}` : '';
+
+    if (reminderCfg.autoQueueConfirmationOnBooking) {
+      newApprovals.push({
+        id: `apr_demo_conf_${demo.id}`,
+        itemType: 'WHATSAPP_BATCH',
+        title: `Demo Confirmation · ${building.name} (${input.demoType})`,
+        summary: `Prepare WhatsApp confirmation to${contactGreeting || ' Committee'} for ${dateFriendly} with ${executive.name}. Review & approve before sending (WhatsApp Cloud pending setup).`,
+        channel: 'WhatsApp Business Cloud',
+        proposedBy: `${currentUser.name} (Coordinator)`,
+        status: 'Pending',
+        impactSummary: `${building.name} · ${input.demoType} Demo · ${dateFriendly}`,
+        previewEn: `Namaste${contactGreeting}! Your Ivakus ${input.demoType.toLowerCase()} walkthrough for ${building.name} (${building.estimatedFlats} flats) is scheduled on ${dateFriendly} with ${executive.name} (${executive.phone}). Ivakus core apartment app is free forever. Reply to reschedule.`,
+        previewTe: `నమస్కారం${contactGreeting}! ${building.name} (${building.estimatedFlats} ఫ్లాట్లు) కోసం మీ Ivakus ${input.demoType === 'Remote' ? 'ఆన్‌లైన్' : 'ప్రత్యక్ష'} డెమో ${dateFriendly} న ${executive.name} (${executive.phone}) గారితో నిర్ణయించబడింది. మార్పులు ఉంటే తెలియజేయండి.`,
+        targetLocalities: [building.locality],
+        targetBuildingIds: [building.id],
+        createdAt: now,
+      });
+    }
+
+    if (reminderCfg.autoQueueReminderBeforeDemo) {
+      const remLabel =
+        reminderCfg.defaultReminderMinutes >= 1440
+          ? '24 hours'
+          : reminderCfg.defaultReminderMinutes >= 120
+            ? `${reminderCfg.defaultReminderMinutes / 60} hours`
+            : `${reminderCfg.defaultReminderMinutes} mins`;
+      newApprovals.push({
+        id: `apr_demo_rem_${demo.id}`,
+        itemType: 'LEAD_FOLLOWUP',
+        title: `Pre-Demo Reminder (${remLabel} before) · ${building.name}`,
+        summary: `Scheduled reminder draft ${remLabel} prior to ${dateFriendly} demo.`,
+        channel: 'WhatsApp Business Cloud',
+        proposedBy: 'Ivakus Demo Scheduler (Rule RUL-08)',
+        status: 'Pending',
+        impactSummary: `Nudge ${building.name} ${remLabel} before ${input.timeSlot} slot`,
+        previewEn: `Reminder: ${executive.name} from Ivakus will connect for ${building.name}'s ${input.demoType.toLowerCase()} demo in ${remLabel} (${input.timeSlot}).`,
+        previewTe: `గుర్తుచేయుట: ${building.name} డెమో కోసం Ivakus నుండి ${executive.name} గారు ${remLabel} లో (${input.timeSlot}) కలుస్తారు.`,
+        targetLocalities: [building.locality],
+        targetBuildingIds: [building.id],
+        createdAt: now,
+      });
+    }
+
+    setState((prev) => {
+      const execTask: Task = {
+        id: `tsk_demo_${demo.id}`,
+        buildingId: building.id,
+        opportunityId: linkedOpp.id,
+        title: `${input.demoType} Demo at ${building.name}`,
+        type: 'Demo',
+        dueDate: `${input.dateStr}T${input.timeSlot}:00`,
+        assignedOwnerId: executive.id,
+        priority: 'High',
+        context: `Booked by Coordinator (${currentUser.name}). Contact: ${input.contactName || 'Committee'} (${input.contactPhone || 'see CRM'}). ${demo.location}`,
+        expectedOutcome: 'Conduct demo & record outcome in Sales Exec Workspace',
+        status: 'Open',
+      };
+
+      const act: Activity = {
+        id: `act_demo_${demo.id}`,
+        buildingId: building.id,
+        opportunityId: linkedOpp.id,
+        subStage: 'CE_DEMO_SCHEDULED',
+        executiveId: currentUserId,
+        type: 'Demo scheduled',
+        isTwoWayResponse: true,
+        timestamp: now,
+        outcome: `${input.demoType} Demo booked for ${dateFriendly} (${executive.name})`,
+        notes: `${demo.location}${input.notes ? ` · ${input.notes}` : ''}`,
+        nextAction: `Complete ${input.demoType} demo on ${input.dateStr}`,
+        nextActionDate: input.dateStr,
+      };
+
+      const updatedOpps = prev.opportunities.map((o) => {
+        if (o.id !== linkedOpp.id) return o;
+        const nextCheckpoints = (o.checkpoints || []).map((cp) => {
+          if (cp.subStage === 'CE_DEMO_SCHEDULED' || cp.subStage === 'CE_DEMO_OFFERED') {
+            return { ...cp, status: 'completed' as const, completedAt: now, updatedById: currentUserId };
+          }
+          return cp;
+        });
+        const nextStage: OpportunityStage =
+          o.stage === 'PROSPECTING' ? 'COMMITTEE_ENGAGEMENT' : o.stage;
+        const nextSubStage: OpportunitySubStage =
+          nextStage === 'COMMITTEE_ENGAGEMENT' ? 'CE_DEMO_SCHEDULED' : o.subStage;
+        return {
+          ...o,
+          stage: nextStage,
+          subStage: nextSubStage,
+          stageEnteredAt: nextStage !== o.stage ? now : o.stageEnteredAt,
+          subStageEnteredAt: nextSubStage !== o.subStage ? now : o.subStageEnteredAt,
+          ownerId: executive.id,
+          stageFields: {
+            ...(o.stageFields || {}),
+            demoStatus: 'Scheduled' as const,
+            twoWayConversationConfirmed: true,
+          },
+          checkpoints: nextCheckpoints,
+          nextAction: `${input.demoType} demo with ${executive.name} on ${dateFriendly}`,
+          nextActionDate: input.dateStr,
+          updatedAt: now,
+        };
+      });
+
+      const updatedSubmissions = input.submissionId
+        ? (prev.scoutSubmissions || []).map((s) =>
+            s.id === input.submissionId
+              ? {
+                  ...s,
+                  coordinatorPresidentContacted: true,
+                  coordinatorInterestedInDemo: 'Interested' as const,
+                  coordinatorRemarks:
+                    s.coordinatorRemarks || `Booked ${input.demoType} demo (${dateFriendly}) with ${executive.name}.`,
+                }
+              : s
+          )
+        : prev.scoutSubmissions || [];
+
+      return {
+        ...prev,
+        demos: [demo, ...prev.demos],
+        tasks: [execTask, ...prev.tasks],
+        activities: [act, ...prev.activities],
+        opportunities: updatedOpps,
+        scoutSubmissions: updatedSubmissions,
+        approvalQueue: [...newApprovals, ...(prev.approvalQueue || [])],
+      };
+    });
+
+    pushToast({
+      type: 'success',
+      title: `${input.demoType} demo booked for ${building.name}`,
+      detail: `${executive.name} · ${dateFriendly}${newApprovals.length > 0 ? ' · WhatsApp confirmation queued in Approval Centre' : ''}`,
+    });
+
+    return { ok: true, demo };
+  };
+
+  const rescheduleOrUpdateDemo: CrmContextValue['rescheduleOrUpdateDemo'] = (demoId, patch) => {
+    const existing = state.demos.find((d) => d.id === demoId);
+    if (!existing) return { ok: false, error: 'Demo appointment not found.' };
+
+    const nextDate = patch.dateStr || existing.scheduledAt.slice(0, 10);
+    const nextSlot = patch.timeSlot || existing.scheduledAt.slice(11, 16);
+    const nextExecId = patch.runById || existing.runById;
+    const isCancelled = patch.status === 'Cancelled';
+
+    if (!isCancelled && (patch.dateStr || patch.timeSlot || patch.runById)) {
+      const exec = state.teamMembers.find((m) => m.id === nextExecId);
+      if (!exec) return { ok: false, error: 'Sales Executive not found.' };
+      const check = checkExecutiveSlotAvailability({
+        executive: exec,
+        dateStr: nextDate,
+        timeSlot: nextSlot,
+        demos: state.demos,
+        excludeDemoId: demoId,
+      });
+      if (!check.available) {
+        pushToast({ type: 'error', title: 'Reschedule conflict', detail: check.reason });
+        return { ok: false, error: check.reason };
+      }
+    }
+
+    const now = new Date().toISOString();
+    const nextScheduledAt = `${nextDate}T${nextSlot}:00+05:30`;
+    const isTimeChanged = nextScheduledAt !== existing.scheduledAt || nextExecId !== existing.runById;
+    const building = state.buildings.find((b) => b.id === existing.buildingId);
+
+    setState((prev) => {
+      const updatedDemos = prev.demos.map((d) =>
+        d.id === demoId
+          ? {
+              ...d,
+              scheduledAt: nextScheduledAt,
+              runById: nextExecId,
+              demoType: patch.demoType ?? d.demoType,
+              location: patch.location ?? d.location,
+              status:
+                patch.status ??
+                (isTimeChanged && d.status === 'Scheduled' ? ('Rescheduled' as const) : d.status),
+              confirmationStatus: patch.confirmationStatus ?? d.confirmationStatus,
+              contactName: patch.contactName ?? d.contactName,
+              contactPhone: patch.contactPhone ?? d.contactPhone,
+              rescheduledFrom: isTimeChanged ? existing.scheduledAt : d.rescheduledFrom,
+              updatedAt: now,
+            }
+          : d
+      );
+
+      const act: Activity = {
+        id: `act_dem_upd_${Date.now()}`,
+        buildingId: existing.buildingId,
+        opportunityId: existing.opportunityId,
+        executiveId: currentUserId,
+        type: 'Demo scheduled',
+        timestamp: now,
+        outcome: isCancelled
+          ? `Demo cancelled (${patch.reason || 'Coordinator updated'})`
+          : isTimeChanged
+            ? `Demo rescheduled to ${nextDate} ${nextSlot}`
+            : `Demo confirmation updated: ${patch.confirmationStatus || patch.status || 'Updated'}`,
+        notes: patch.reason || `Location: ${patch.location || existing.location}`,
+      };
+
+      const queuedReschedule: ApprovalItem[] =
+        isTimeChanged && !isCancelled && building
+          ? [
+              {
+                id: `apr_resched_${Date.now()}`,
+                itemType: 'WHATSAPP_BATCH',
+                title: `Rescheduled Demo Notice · ${building.name}`,
+                summary: `Updated demo timing to ${nextDate} at ${nextSlot}. Approve before sending externally.`,
+                channel: 'WhatsApp Business Cloud',
+                proposedBy: currentUser.name,
+                status: 'Pending',
+                impactSummary: `${building.name} · New slot ${nextDate} ${nextSlot}`,
+                previewEn: `Namaste! Your Ivakus demo for ${building.name} has been updated to ${nextDate} at ${nextSlot}.`,
+                previewTe: `నమస్కారం! ${building.name} కోసం మీ Ivakus డెమో సమయం ${nextDate}న ${nextSlot}కు మార్చబడింది.`,
+                targetBuildingIds: [building.id],
+                createdAt: now,
+              },
+            ]
+          : [];
+
+      return {
+        ...prev,
+        demos: updatedDemos,
+        activities: [act, ...prev.activities],
+        approvalQueue: [...queuedReschedule, ...(prev.approvalQueue || [])],
+      };
+    });
+
+    pushToast({
+      type: 'success',
+      title: isCancelled ? 'Demo cancelled' : isTimeChanged ? 'Demo rescheduled' : 'Demo appointment updated',
+    });
+    return { ok: true };
+  };
+
+  const recordFieldDemoOutcome: CrmContextValue['recordFieldDemoOutcome'] = (demoId, input) => {
+    const demo = state.demos.find((d) => d.id === demoId);
+    if (!demo) return;
+    const now = new Date().toISOString();
+
+    const statusMap: Record<DemoOutcomeLabel, DemoAppointment['status']> = {
+      'Demo completed': 'Completed',
+      'Interested': 'Completed',
+      'Committee discussion required': 'Completed',
+      'Not interested': 'Completed',
+      'Customer unavailable': 'Rescheduled',
+      'No-show': 'No-show',
+      'Rescheduled': 'Rescheduled',
+    };
+
+    const mappedStatus = statusMap[input.outcomeLabel];
+    const isCompleted = mappedStatus === 'Completed';
+    const nextDate =
+      input.followUpDate ||
+      (isCompleted ? addDaysToKolkataDate(PROTOTYPE_TODAY, 2) : addWorkingDaysKolkata(PROTOTYPE_TODAY, 1));
+
+    setState((prev) => {
+      const building = prev.buildings.find((b) => b.id === demo.buildingId);
+      const updatedDemos = prev.demos.map((d) =>
+        d.id === demoId
+          ? {
+              ...d,
+              status: mappedStatus,
+              outcomeLabel: input.outcomeLabel,
+              outcomeNotes: input.remarks?.trim() || undefined,
+              attendeeRoles: input.attendeeRoles.length > 0 ? input.attendeeRoles : d.attendeeRoles,
+              featuresShown: input.featuresShown,
+              objectionsRaised: input.objectionsRaised,
+              decisionTimeline: input.decisionTimeline,
+              nextStep: input.nextStep,
+              updatedAt: now,
+            }
+          : d
+      );
+
+      const act: Activity = {
+        id: `act_dem_out_${Date.now()}`,
+        buildingId: demo.buildingId,
+        opportunityId: demo.opportunityId,
+        subStage: isCompleted ? 'CE_DEMO_COMPLETED' : 'CE_DEMO_SCHEDULED',
+        isTwoWayResponse: isCompleted,
+        executiveId: currentUserId,
+        type: isCompleted ? 'Demo completed' : 'Follow-up',
+        timestamp: now,
+        outcome: `${input.outcomeLabel} (${demo.demoType || 'Physical'} Demo)`,
+        notes: [
+          input.remarks?.trim(),
+          input.featuresShown.length ? `Features: ${input.featuresShown.join(', ')}` : '',
+          input.objectionsRaised.length ? `Objections: ${input.objectionsRaised.join(', ')}` : '',
+          `Next: ${input.nextStep}`,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        nextAction: input.nextStep,
+        nextActionDate: nextDate,
+      };
+
+      const nextTask: Task = {
+        id: `tsk_dem_out_${Date.now()}`,
+        buildingId: demo.buildingId,
+        opportunityId: demo.opportunityId,
+        title: `${input.nextStep} — ${building?.name || 'Building'}`,
+        type:
+          input.outcomeLabel === 'Committee discussion required'
+            ? 'Committee Decision'
+            : 'Follow-up',
+        dueDate: `${nextDate}T11:00:00`,
+        assignedOwnerId:
+          input.outcomeLabel === 'Customer unavailable' ||
+          input.outcomeLabel === 'No-show' ||
+          input.outcomeLabel === 'Rescheduled'
+            ? demo.coordinatorId || demo.runById
+            : demo.runById,
+        priority: input.outcomeLabel === 'Not interested' ? 'Low' : 'High',
+        context: `Outcome: ${input.outcomeLabel}. ${input.remarks || ''}`,
+        expectedOutcome: input.nextStep,
+        status: 'Open',
+      };
+
+      const updatedOpps = prev.opportunities.map((o) => {
+        if (o.id !== demo.opportunityId) return o;
+        let nextStage = o.stage;
+        let nextSubStage = o.subStage;
+        let nextDisp = o.disposition;
+        let nextDispReason = o.dispositionReason;
+        let checkpoints = o.checkpoints || [];
+
+        if (isCompleted) {
+          checkpoints = checkpoints.map((cp) =>
+            cp.subStage === 'CE_DEMO_SCHEDULED' || cp.subStage === 'CE_DEMO_COMPLETED'
+              ? { ...cp, status: 'completed' as const, completedAt: now, updatedById: currentUserId }
+              : cp
+          );
+          if (input.outcomeLabel === 'Interested' || input.outcomeLabel === 'Committee discussion required') {
+            nextStage = 'DECISION_ONBOARDING';
+            nextSubStage = 'DO_COMMITTEE_DISCUSSION_PENDING';
+            checkpoints = checkpoints.map((cp) =>
+              cp.subStage === 'CE_FOLLOWUP_INTEREST_CONFIRMATION'
+                ? { ...cp, status: 'completed' as const, completedAt: now, updatedById: currentUserId }
+                : cp
+            );
+          } else if (input.outcomeLabel === 'Not interested') {
+            nextDisp = 'LOST';
+            nextDispReason = input.remarks?.trim() || 'Committee decided not to proceed after demo';
+          } else if (o.stage === 'COMMITTEE_ENGAGEMENT') {
+            nextSubStage = 'CE_DEMO_COMPLETED';
+          }
+        }
+
+        return {
+          ...o,
+          stage: nextStage,
+          subStage: nextSubStage,
+          stageEnteredAt: nextStage !== o.stage ? now : o.stageEnteredAt,
+          subStageEnteredAt: nextSubStage !== o.subStage ? now : o.subStageEnteredAt,
+          disposition: nextDisp,
+          dispositionReason: nextDispReason,
+          checkpoints,
+          stageFields: {
+            ...(o.stageFields || {}),
+            demoStatus:
+              mappedStatus === 'No-show'
+                ? ('Rescheduled' as const)
+                : (mappedStatus as StageSpecificFields['demoStatus']),
+          },
+          mainObjection: input.objectionsRaised[0] || o.mainObjection,
+          decisionTiming: input.decisionTimeline || o.decisionTiming,
+          nextAction: input.nextStep,
+          nextActionDate: nextDate,
+          updatedAt: now,
+        };
+      });
+
+      const updatedTasks = prev.tasks.map((t) =>
+        t.buildingId === demo.buildingId && t.type === 'Demo' && t.status === 'Open'
+          ? { ...t, status: 'Completed' as const, completedAt: now, expectedOutcome: input.outcomeLabel }
+          : t
+      );
+
+      return {
+        ...prev,
+        demos: updatedDemos,
+        activities: [act, ...prev.activities],
+        tasks: [nextTask, ...updatedTasks],
+        opportunities: updatedOpps,
+      };
+    });
+
+    pushToast({
+      type: 'success',
+      title: `Demo outcome saved: ${input.outcomeLabel}`,
+      detail: `CRM pipeline & follow-up task updated (${nextDate}).`,
+    });
+  };
+
+  const updateMemberOperationalConfig: CrmContextValue['updateMemberOperationalConfig'] = (
+    memberId,
+    patch
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      teamMembers: prev.teamMembers.map((m) =>
+        m.id === memberId
+          ? {
+              ...m,
+              operationalRoles: patch.operationalRoles ?? m.operationalRoles,
+              demoAvailability: patch.demoAvailability ?? m.demoAvailability,
+            }
+          : m
+      ),
+    }));
+    pushToast({ type: 'success', title: 'Operational role & demo availability updated' });
+  };
+
+  const updateDemoReminderConfig: CrmContextValue['updateDemoReminderConfig'] = (patch) => {
+    setState((prev) => ({
+      ...prev,
+      demoReminderConfig: {
+        ...(prev.demoReminderConfig || {
+          defaultReminderMinutes: 120,
+          autoQueueConfirmationOnBooking: true,
+          autoQueueReminderBeforeDemo: true,
+        }),
+        ...patch,
+      },
+    }));
+    pushToast({ type: 'success', title: 'Demo reminder cadence saved' });
+  };
+
+  const recordSelfServiceDemoSession: CrmContextValue['recordSelfServiceDemoSession'] = (
+    sessionInput
+  ) => {
+    const now = new Date().toISOString();
+    const id = sessionInput.id || `ssd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const record: SelfServiceDemoSession = {
+      ...sessionInput,
+      id,
+      startedAt: sessionInput.startedAt || now,
+    };
+
+    setState((prev) => {
+      const exists = (prev.selfServiceDemoSessions || []).some((s) => s.id === id);
+      return {
+        ...prev,
+        selfServiceDemoSessions: exists
+          ? (prev.selfServiceDemoSessions || []).map((s) => (s.id === id ? { ...s, ...record } : s))
+          : [record, ...(prev.selfServiceDemoSessions || [])],
+      };
+    });
+    return record;
+  };
+
+  const convertSelfServiceDemoToLead: CrmContextValue['convertSelfServiceDemoToLead'] = (
+    input
+  ) => {
+    if (!input.consentGranted) {
+      pushToast({
+        type: 'error',
+        title: 'Consent required',
+        detail: 'Visitor must confirm consent before saving details to CRM.',
+      });
+      return null;
+    }
+
+    const now = new Date().toISOString();
+    const flats = input.estimatedFlats > 0 ? Math.round(input.estimatedFlats) : 25;
+    const coordinatorId = getDefaultCoordinatorId(state.teamMembers);
+
+    // Check if phone or building already exists in CRM
+    const existingFlags = checkScoutDuplicates({
+      buildingName: input.buildingName,
+      locality: input.locality,
+      phones: [input.visitorPhone],
+      buildings: state.buildings,
+      discoveryPool: state.discoveryPool || [],
+      contacts: state.contacts,
+      buildingContacts: state.buildingContacts,
+    });
+    const existingCrmFlag = existingFlags.find((f) => f.targetType === 'CRM Building');
+
+    let finalBuilding: Building;
+    let finalOpp: Opportunity;
+    let finalSession: SelfServiceDemoSession;
+
+    if (existingCrmFlag) {
+      const matchedBld = state.buildings.find((b) => b.id === existingCrmFlag.targetId)!;
+      const matchedOpp =
+        getPrimaryOpportunity(state.opportunities, matchedBld.id) || state.opportunities[0];
+      finalBuilding = matchedBld;
+      finalOpp = matchedOpp;
+
+      finalSession = {
+        id: input.sessionId || `ssd_${Date.now()}`,
+        startedAt: now,
+        completedAt: now,
+        visitorName: input.visitorName.trim(),
+        visitorPhone: input.visitorPhone.trim(),
+        buildingName: input.buildingName.trim(),
+        locality: input.locality,
+        estimatedFlats: flats,
+        language: input.language,
+        currentProcess: input.currentProcess,
+        featuresExplored: input.featuresExplored,
+        questionsAsked: input.questionsAsked,
+        outcome: 'Converted to CRM Lead',
+        requestType: input.requestType,
+        consentGranted: true,
+        linkedBuildingId: matchedBld.id,
+        linkedOpportunityId: matchedOpp.id,
+        isSimulatedData: true,
+      };
+
+      setState((prev) => {
+        const act: Activity = {
+          id: `act_ssd_${Date.now()}`,
+          buildingId: matchedBld.id,
+          opportunityId: matchedOpp.id,
+          executiveId: coordinatorId,
+          type: 'Product introduction',
+          isTwoWayResponse: true,
+          timestamp: now,
+          outcome: `Website Self-Service Demo completed (${input.requestType} requested)`,
+          notes: `Visitor ${input.visitorName} (${input.visitorPhone}) explored ${input.featuresExplored.join(', ')}. Current process: ${input.currentProcess}. ${input.preferredSlotNote || ''}`,
+        };
+        const task: Task = {
+          id: `tsk_ssd_${Date.now()}`,
+          buildingId: matchedBld.id,
+          opportunityId: matchedOpp.id,
+          title: `Self-Service Demo ${input.requestType} — ${matchedBld.name}`,
+          type: input.requestType.includes('Demo') ? 'Demo' : 'Follow-up',
+          dueDate: `${PROTOTYPE_TODAY}T17:30:00`,
+          assignedOwnerId: coordinatorId,
+          priority: 'High',
+          context: `Consented website interactive demo request (${input.requestType}). ${input.preferredSlotNote || ''}`,
+          expectedOutcome: 'Confirm slot & assign Sales Executive',
+          status: 'Open',
+        };
+        const exists = (prev.selfServiceDemoSessions || []).some((s) => s.id === finalSession.id);
+        return {
+          ...prev,
+          activities: [act, ...prev.activities],
+          tasks: [task, ...prev.tasks],
+          selfServiceDemoSessions: exists
+            ? (prev.selfServiceDemoSessions || []).map((s) => (s.id === finalSession.id ? finalSession : s))
+            : [finalSession, ...(prev.selfServiceDemoSessions || [])],
+        };
+      });
+    } else {
+      const buildingId = `bld_ssd_${Date.now()}`;
+      const oppId = `opp_ssd_${Date.now()}`;
+      const contactId = `cnt_ssd_${Date.now()}`;
+      const outOfSeg = isOutOfSegmentFlats(flats);
+
+      finalBuilding = {
+        id: buildingId,
+        publicRef: generatePublicRef(),
+        name: input.buildingName.trim() || `${input.visitorName}'s Apartment`,
+        aliases: [],
+        address: `${input.locality}, Tirupati`,
+        locality: input.locality,
+        zone: ZONE_BY_LOCALITY[input.locality] || 'Zone 1 · Tiruchanur Core',
+        estimatedFlats: flats,
+        flatCountConfidence: 'Medium',
+        flatCountSource: 'Secretary',
+        buildingSegment: computeSegment(flats),
+        buildingType: 'Standalone Apartment',
+        hasAssociation: true,
+        currentTools: [input.currentProcess || 'WhatsApp group'],
+        prospectSource: 'Website',
+        sourceCampaignOrReferral: 'Self-Service AI Interactive Demo',
+        assignedExecutiveId: coordinatorId,
+        notes: `Self-service interactive demo request: ${input.requestType}. Explored: ${input.featuresExplored.join(', ')}.`,
+        createdAt: now,
+        updatedAt: now,
+        isDemoData: true,
+      };
+
+      const newContact: Contact = {
+        id: contactId,
+        fullName: input.visitorName.trim(),
+        phone: input.visitorPhone.trim(),
+        preferredLanguage: input.language === 'Telugu' ? 'Telugu' : input.language === 'English' ? 'English' : 'Mixed',
+        preferredChannel: 'WhatsApp',
+        notes: 'Submitted consented follow-up request from Self-Service Interactive Demo.',
+        createdAt: now,
+      };
+
+      const newBc: BuildingContact = {
+        id: `bc_ssd_${Date.now()}`,
+        buildingId,
+        contactId,
+        role: 'President',
+        isDecisionMaker: true,
+        contactPurpose: 'Committee coordination',
+        consentStatus: 'Granted',
+        consentMethod: 'Web form',
+        consentCapturedAt: now,
+        consentNoticeVersion: 'WEB-DEMO-1',
+        lastInteractionAt: now,
+      };
+
+      const subStage: OpportunitySubStage = 'CE_DEMO_OFFERED';
+      finalOpp = {
+        id: oppId,
+        buildingId,
+        primaryContactId: contactId,
+        scope: 'core_app',
+        stage: 'COMMITTEE_ENGAGEMENT',
+        subStage,
+        stageEnteredAt: now,
+        subStageEnteredAt: now,
+        pausedSlaDurationMs: 0,
+        qualificationTemperature: 'Hot',
+        checkpoints: buildDefaultCheckpoints(subStage, now, { activeDueDate: PROTOTYPE_TODAY }),
+        disposition: outOfSeg ? 'OUT_OF_SEGMENT' : 'OPEN',
+        ownerId: coordinatorId,
+        leadSource: 'Website',
+        qualificationStatus: 'Qualified',
+        committeeAccess: 'Direct Decision-Maker',
+        mainObjection: 'None — completed interactive demo',
+        decisionTiming: 'This week',
+        nextAction: `Coordinator confirm ${input.requestType} (${input.preferredSlotNote || 'contact visitor'})`,
+        nextActionDate: PROTOTYPE_TODAY,
+        stageFields: {
+          twoWayConversationConfirmed: true,
+          initialConversationSummary: input.currentProcess,
+          demoOffered: 'Yes',
+        },
+        createdAt: now,
+        updatedAt: now,
+        isAssisted: true,
+      };
+
+      finalSession = {
+        id: input.sessionId || `ssd_${Date.now()}`,
+        startedAt: now,
+        completedAt: now,
+        visitorName: input.visitorName.trim(),
+        visitorPhone: input.visitorPhone.trim(),
+        buildingName: finalBuilding.name,
+        locality: input.locality,
+        estimatedFlats: flats,
+        language: input.language,
+        currentProcess: input.currentProcess,
+        featuresExplored: input.featuresExplored,
+        questionsAsked: input.questionsAsked,
+        outcome: 'Converted to CRM Lead',
+        requestType: input.requestType,
+        consentGranted: true,
+        linkedBuildingId: buildingId,
+        linkedOpportunityId: oppId,
+        isSimulatedData: true,
+      };
+
+      const act: Activity = {
+        id: `act_ssd_${Date.now()}`,
+        buildingId,
+        contactId,
+        opportunityId: oppId,
+        subStage,
+        executiveId: coordinatorId,
+        type: 'Product introduction',
+        isTwoWayResponse: true,
+        timestamp: now,
+        outcome: `Website AI Interactive Demo → Requested ${input.requestType}`,
+        notes: `Explored: ${input.featuresExplored.join(', ')}. Questions: ${input.questionsAsked.join(' | ') || 'None'}. Preferred timing: ${input.preferredSlotNote || 'Flexible'}.`,
+      };
+
+      const task: Task = {
+        id: `tsk_ssd_${Date.now()}`,
+        buildingId,
+        opportunityId: oppId,
+        contactId,
+        title: `Confirm ${input.requestType} — ${finalBuilding.name}`,
+        type: input.requestType.includes('Demo') ? 'Demo' : 'Follow-up',
+        dueDate: `${PROTOTYPE_TODAY}T17:00:00`,
+        assignedOwnerId: coordinatorId,
+        priority: 'High',
+        context: `Consented self-service demo request by ${input.visitorName} (${input.visitorPhone}).`,
+        expectedOutcome: 'Call prospect & book Sales Executive slot',
+        status: 'Open',
+      };
+
+      setState((prev) => {
+        const exists = (prev.selfServiceDemoSessions || []).some((s) => s.id === finalSession.id);
+        return {
+          ...prev,
+          buildings: [finalBuilding, ...prev.buildings],
+          contacts: [newContact, ...prev.contacts],
+          buildingContacts: [newBc, ...prev.buildingContacts],
+          opportunities: [finalOpp, ...prev.opportunities],
+          activities: [act, ...prev.activities],
+          tasks: [task, ...prev.tasks],
+          selfServiceDemoSessions: exists
+            ? (prev.selfServiceDemoSessions || []).map((s) => (s.id === finalSession.id ? finalSession : s))
+            : [finalSession, ...(prev.selfServiceDemoSessions || [])],
+        };
+      });
+    }
+
+    pushToast({
+      type: 'success',
+      title: `${input.requestType} request saved to CRM`,
+      detail: `${finalBuilding.name} assigned to Coordinator for human confirmation (no external message auto-sent).`,
+    });
+
+    return { building: finalBuilding, opportunity: finalOpp, session: finalSession };
+  };
+
   return (
     <CrmContext.Provider
       value={{
@@ -4868,6 +6314,17 @@ export const CrmProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveAiDailyBriefing,
         addDiscoverVendor,
         updateDiscoverVendorStage,
+        submitScoutBuilding,
+        verifyScoutSubmissionAsNew,
+        mergeScoutSubmissionIntoExisting,
+        recordCoordinatorOutreach,
+        bookFieldDemoAppointment,
+        rescheduleOrUpdateDemo,
+        recordFieldDemoOutcome,
+        updateMemberOperationalConfig,
+        updateDemoReminderConfig,
+        recordSelfServiceDemoSession,
+        convertSelfServiceDemoToLead,
       }}
     >
       {children}

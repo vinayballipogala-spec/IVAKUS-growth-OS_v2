@@ -27,7 +27,13 @@ import {
 } from 'lucide-react';
 import { useCrm } from '../../context/CrmContext';
 import { NavSection } from '../../types/crm';
-import { isAssetPendingApproval, isOverdue, isToday, formatShortDate } from '../../services/crmUtils';
+import {
+  getMemberOperationalRoles,
+  isAssetPendingApproval,
+  isOverdue,
+  isToday,
+  formatShortDate,
+} from '../../services/crmUtils';
 import { StageBadge } from '../ui/Badges';
 
 interface AppShellProps {
@@ -38,6 +44,7 @@ interface AppShellProps {
 const PRIMARY_NAV: { id: NavSection; label: string; icon: React.FC<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'my_work', label: 'My Work', icon: CheckSquare },
+  { id: 'field_demo', label: 'Field & Demo Ops', icon: Calendar },
   { id: 'buildings', label: 'Buildings', icon: Building2 },
   { id: 'opportunities', label: 'Pipeline', icon: Kanban },
   { id: 'sales_kit', label: 'Sales Content Kit', icon: FolderOpen },
@@ -269,6 +276,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   {item.id === 'my_work' && myOpenTasksCount > 0 && (
                     <span className="text-[11px] font-mono tabular-nums text-zinc-500">
                       {myOpenTasksCount}
+                    </span>
+                  )}
+                  {item.id === 'field_demo' && (state.scoutSubmissions || []).length > 0 && (
+                    <span
+                      className="text-[11px] font-mono tabular-nums text-burgundy-700"
+                      title="Scout captures & booked demos"
+                    >
+                      {(state.scoutSubmissions || []).length}
                     </span>
                   )}
                   {item.id === 'buildings' && activePoolCount > 0 && (
@@ -684,8 +699,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                       Switch Active Operator
                     </div>
                     {state.teamMembers.map((member) => {
-                      const memberAdmin =
-                        member.role === 'Founder' || member.role === 'Technical Lead';
+                      const opsRoles = getMemberOperationalRoles(member);
                       return (
                         <button
                           key={member.id}
@@ -694,15 +708,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                             setCurrentUserId(member.id);
                             setProfileOpen(false);
                           }}
-                          className={`w-full text-left px-2 py-1.5 rounded text-xs flex items-center justify-between ${
+                          className={`w-full text-left px-2 py-1.5 rounded text-xs flex items-center justify-between gap-2 ${
                             member.id === currentUser.id
                               ? 'bg-burgundy-50 text-burgundy-800 font-medium'
                               : 'text-zinc-700 hover:bg-zinc-50'
                           }`}
                         >
-                          <span>{member.name}</span>
-                          <span className="text-[10px] text-zinc-500">
-                            {memberAdmin ? `${member.role} · Admin` : 'Field Rep'}
+                          <span className="truncate">{member.name}</span>
+                          <span className="text-[10px] text-zinc-500 truncate max-w-[120px] text-right">
+                            {opsRoles.slice(0, 2).join(', ')}
                           </span>
                         </button>
                       );

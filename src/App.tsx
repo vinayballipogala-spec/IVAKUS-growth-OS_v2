@@ -18,6 +18,7 @@ import { ReportsView } from './components/views/ReportsView';
 import { AdoptionView } from './components/views/AdoptionView';
 import { MarketingStudioView } from './components/views/MarketingStudioView';
 import { RepContentKitView } from './components/views/RepContentKitView';
+import { FieldDemoOperationsView } from './components/views/FieldDemoOperationsView';
 
 const WorkspaceRouter: React.FC = () => {
   const {
@@ -38,6 +39,8 @@ const WorkspaceRouter: React.FC = () => {
         return <OverviewView />;
       case 'my_work':
         return <MyWorkView />;
+      case 'field_demo':
+        return <FieldDemoOperationsView />;
       case 'buildings':
         return selectedBuildingId ? (
           <BuildingDetailView />

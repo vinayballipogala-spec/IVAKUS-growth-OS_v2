@@ -21,6 +21,8 @@ import {
   getBeatDayKey,
   getEffectiveDailyQuota,
   getEffectiveIncentiveRates,
+  getExecutiveDemoAvailability,
+  getMemberOperationalRoles,
   getPrimaryOpportunity,
   isActivePipeline,
   isOverdue,
@@ -33,10 +35,19 @@ import {
   Activity,
   BeatDayKey,
   DailyRepQuota,
+  ExecutiveDemoAvailability,
   IncentiveRateConfig,
+  OperationalRole,
   TeamMember,
   TirupatiLocality,
 } from '../../types/crm';
+
+const ALL_OPERATIONAL_ROLES: OperationalRole[] = [
+  'Scout',
+  'Appointment Coordinator',
+  'Sales Executive',
+  'Management / Admin',
+];
 
 export const TeamView: React.FC = () => {
   const {
@@ -45,6 +56,7 @@ export const TeamView: React.FC = () => {
     reassignOwner,
     addTeamMember,
     updateTeamMemberQuotaAndBeats,
+    updateMemberOperationalConfig,
   } = useCrm();
 
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -67,6 +79,13 @@ export const TeamView: React.FC = () => {
   });
   const [editRates, setEditRates] = useState<IncentiveRateConfig>(DEFAULT_INCENTIVE_RATES);
   const [editBeats, setEditBeats] = useState<Partial<Record<BeatDayKey, TirupatiLocality[]>>>({});
+  const [editOpsRoles, setEditOpsRoles] = useState<OperationalRole[]>([]);
+  const [editDemoAvail, setEditDemoAvail] = useState<ExecutiveDemoAvailability>({
+    workingDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+    startTime: '09:30',
+    endTime: '18:30',
+    slotDurationMinutes: 60,
+  });
   const [selectedBeatDay, setSelectedBeatDay] = useState<BeatDayKey>(
     getBeatDayKey(PROTOTYPE_TODAY)
   );
@@ -210,6 +229,8 @@ export const TeamView: React.FC = () => {
     setEditQuota(getEffectiveDailyQuota(member));
     setEditRates(getEffectiveIncentiveRates(member));
     setEditBeats(member.weeklyPocketBeats ? { ...member.weeklyPocketBeats } : {});
+    setEditOpsRoles(getMemberOperationalRoles(member));
+    setEditDemoAvail(getExecutiveDemoAvailability(member));
     setSelectedBeatDay(todayBeatDay);
   };
 
@@ -221,6 +242,12 @@ export const TeamView: React.FC = () => {
         : [...current, loc];
       return { ...prev, [selectedBeatDay]: next };
     });
+  };
+
+  const toggleOperationalRole = (r: OperationalRole) => {
+    setEditOpsRoles((prev) =>
+      prev.includes(r) ? prev.filter((x) => x !== r) : [...prev, r]
+    );
   };
 
   const handleSaveQuotaAndBeats = (e: React.FormEvent) => {
@@ -260,6 +287,10 @@ export const TeamView: React.FC = () => {
         allBeatLocalities.length > 0
           ? allBeatLocalities
           : editingMember.assignedLocalities,
+    });
+    updateMemberOperationalConfig(editingMember.id, {
+      operationalRoles: editOpsRoles.length > 0 ? editOpsRoles : ['Scout'],
+      demoAvailability: editDemoAvail,
     });
     setEditingMember(null);
   };
@@ -477,7 +508,12 @@ export const TeamView: React.FC = () => {
                 <tr key={row.member.id} className="hover:bg-zinc-50/70">
                   <td className="py-3 px-4">
                     <div className="font-medium text-zinc-900">{row.member.name}</div>
-                    <div className="text-[11px] text-zinc-500">{row.member.role}</div>
+                    <div className="text-[11px] text-zinc-500">
+                      {row.member.role} ·{' '}
+                      <span className="text-burgundy-700 font-medium">
+                        {getMemberOperationalRoles(row.member).join(', ')}
+                      </span>
+                    </div>
                   </td>
                   <td className="py-3 px-3 text-zinc-600 max-w-[200px]">
                     <div className="flex items-center gap-1">
@@ -864,7 +900,7 @@ export const TeamView: React.FC = () => {
                   })}
                 </div>
 
-                <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pt-1 pr-1">
+                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pt-1 pr-1">
                   {TIRUPATI_LOCALITIES.map((loc) => {
                     const selected = (editBeats[selectedBeatDay] || []).includes(loc);
                     return (
@@ -884,6 +920,79 @@ export const TeamView: React.FC = () => {
                   })}
                 </div>
               </div>
+
+              {/* Operational Roles & Demo Availability */}
+              <div className="pt-2 border-t border-zinc-100 space-y-2.5">
+                <div className="text-xs font-medium text-zinc-700">
+                  Field &amp; Demo Operational Roles
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {ALL_OPERATIONAL_ROLES.map((opsRole) => {
+                    const active = editOpsRoles.includes(opsRole);
+                    return (
+                      <button
+                        key={opsRole}
+                        type="button"
+                        onClick={() => toggleOperationalRole(opsRole)}
+                        className={`px-2.5 py-1 rounded text-xs border ${
+                          active
+                            ? 'bg-burgundy-50 border-burgundy-300 text-burgundy-800 font-medium'
+                            : 'border-zinc-200 text-zinc-600'
+                        }`}
+                      >
+                        {opsRole}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-zinc-600 mb-1">
+                      Demo Hours Start
+                    </label>
+                    <input
+                      type="text"
+                      value={editDemoAvail.startTime}
+                      onChange={(e) =>
+                        setEditDemoAvail((prev) => ({ ...prev, startTime: e.target.value }))
+                      }
+                      className="w-full h-8 px-2.5 text-xs font-mono border border-zinc-200 rounded"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-600 mb-1">
+                      Demo Hours End
+                    </label>
+                    <input
+                      type="text"
+                      value={editDemoAvail.endTime}
+                      onChange={(e) =>
+                        setEditDemoAvail((prev) => ({ ...prev, endTime: e.target.value }))
+                      }
+                      className="w-full h-8 px-2.5 text-xs font-mono border border-zinc-200 rounded"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-600 mb-1">
+                      Slot Length (min)
+                    </label>
+                    <select
+                      value={editDemoAvail.slotDurationMinutes}
+                      onChange={(e) =>
+                        setEditDemoAvail((prev) => ({
+                          ...prev,
+                          slotDurationMinutes: Number(e.target.value) as 30 | 45 | 60,
+                        }))
+                      }
+                      className="w-full h-8 px-2 text-xs font-mono border border-zinc-200 rounded bg-white"
+                    >
+                      <option value={30}>30m</option>
+                      <option value={45}>45m</option>
+                      <option value={60}>60m</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="px-5 py-3 border-t border-zinc-200 bg-zinc-50 flex justify-end gap-2">
@@ -898,7 +1007,7 @@ export const TeamView: React.FC = () => {
                 type="submit"
                 className="h-8 px-3.5 rounded bg-burgundy-700 hover:bg-burgundy-800 text-white text-xs font-medium"
               >
-                Save Quotas &amp; Beat
+                Save Quotas, Roles &amp; Beat
               </button>
             </div>
           </form>
